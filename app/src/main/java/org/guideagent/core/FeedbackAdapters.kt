@@ -39,6 +39,10 @@ class SpeechOutput(context: Context, private val profile: () -> Profile) : Feedb
         if (ready) tts.stop()
     }
 
+    fun cancelAssistantSpeech() {
+        if (pending?.key?.startsWith("assistant:") == true) clear()
+    }
+
     fun close() {
         clear()
         tts.shutdown()

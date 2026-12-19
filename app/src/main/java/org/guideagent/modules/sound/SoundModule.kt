@@ -18,12 +18,16 @@ import com.google.mediapipe.tasks.audio.core.RunningMode
 import com.google.mediapipe.tasks.components.containers.AudioData
 import com.google.mediapipe.tasks.core.BaseOptions
 import org.guideagent.core.AgentRuntime
+import org.guideagent.core.FeedbackEvent
+import org.guideagent.core.Haptic
+import org.guideagent.core.Priority
 import java.util.concurrent.Executors
 
 class SoundModule(
     context: Context,
     private val runtime: AgentRuntime,
-    private val status: (String) -> Unit
+    private val status: (String) -> Unit,
+    private val ended: () -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -96,8 +100,10 @@ class SoundModule(
                 }
             } catch (error: RuntimeException) {
                 post(token) {
-                    runtime.feedback.clear("sound")
                     status("Sound unavailable. Check microphone access and restart the mode.")
+                    runtime.feedback.replace("sound", listOf(FeedbackEvent("sound-unavailable", Priority.WARNING,
+                        "Sound monitoring unavailable.", 1f, Haptic.NEAR)))
+                    ended()
                 }
             } finally {
                 runCatching { record?.stop() }

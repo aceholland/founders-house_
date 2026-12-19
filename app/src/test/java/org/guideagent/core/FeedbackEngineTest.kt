@@ -59,5 +59,21 @@ class FeedbackEngineTest {
         assertNull(engine.current)
         assertEquals(1, output.clears)
     }
+
+    @Test fun assistantSpeechIsTransientAndDangerInterruptsIt() {
+        val speech = RecordingOutput()
+        val other = RecordingOutput()
+        val engine = FeedbackEngine(listOf(speech, other))
+        val reply = FeedbackEvent("assistant:1", Priority.INFO, "Guide ready", 0f, Haptic.NONE)
+        assertTrue(engine.announceIfQuiet(reply, speech))
+        assertNull(engine.current)
+        assertTrue(other.shown.isEmpty())
+        val danger = event("stop", Priority.DANGER)
+        engine.replace("guide", listOf(danger))
+        assertEquals(danger, speech.shown.last().first)
+        assertTrue(speech.shown.last().second)
+        assertFalse(engine.announceIfQuiet(reply, speech))
+        assertEquals(2, speech.shown.size)
+    }
 }
 

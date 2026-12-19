@@ -24,5 +24,18 @@ class ModeRouterTest {
         router.controlEnded()
         assertEquals(Mode.IDLE, router.mode)
     }
+
+    @Test fun failedScreenModeReturnsToIdleAndRetainsItsWarning() {
+        val feedback = FeedbackEngine(emptyList())
+        val router = ModeRouter(Mode.GUIDE, feedback, start = { true },
+            stop = { fail("Module already released its sensor") }, changed = {})
+        val warning = FeedbackEvent("guide-error", Priority.WARNING, "Guide stopped", 1f, Haptic.NEAR)
+        feedback.replace("guide", listOf(warning))
+        router.screenModeEnded(Mode.SOUND)
+        assertEquals(Mode.GUIDE, router.mode)
+        router.screenModeEnded(Mode.GUIDE)
+        assertEquals(Mode.IDLE, router.mode)
+        assertEquals(warning, feedback.current)
+    }
 }
 

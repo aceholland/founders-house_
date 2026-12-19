@@ -2,15 +2,14 @@ package org.guideagent.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -26,7 +25,15 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import org.guideagent.R
+import org.guideagent.assistant.AssistantCommand
+import org.guideagent.assistant.AssistantCommands
+import org.guideagent.assistant.AssistantLanguage
+import org.guideagent.assistant.OfflineVoiceInput
+import org.guideagent.assistant.SemanticModeMatcher
+import org.guideagent.assistant.VoiceOutcome
 import org.guideagent.core.AgentRuntime
+import org.guideagent.core.AssistancePersonalization
+import org.guideagent.core.AssistantInput
 import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.GestureAction
 import org.guideagent.core.Mode
@@ -37,197 +44,443 @@ import org.guideagent.core.localizeAlert
 import org.guideagent.modules.control.ControlService
 import org.guideagent.modules.guide.GuideModule
 import org.guideagent.modules.sound.SoundModule
+import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
+    private val ui by lazy { GuideUi(this) }
+    private val main = Handler(Looper.getMainLooper())
     private lateinit var runtime: AgentRuntime
     private lateinit var sound: SoundModule
     private lateinit var guide: GuideModule
     private lateinit var router: ModeRouter
+    private lateinit var matcher: SemanticModeMatcher
+    private lateinit var voiceInput: OfflineVoiceInput
+    private lateinit var assistantPanel: AssistantPanel
+    private lateinit var assistantTab: Button
+    private lateinit var settingsTab: Button
+    private lateinit var settingsPage: ScrollView
     private lateinit var alert: TextView
     private lateinit var modeText: TextView
     private lateinit var sensorText: TextView
     private lateinit var alertPanel: LinearLayout
-    private lateinit var root: LinearLayout
+    private lateinit var profileSummary: TextView
+    private lateinit var speechCheck: CheckBox
+    private lateinit var vibrationCheck: CheckBox
+    private lateinit var largeTextCheck: CheckBox
+    private lateinit var inputSpinner: Spinner
+    private lateinit var sensitivitySlider: SeekBar
     private val modeButtons = mutableMapOf<Mode, Button>()
     private var profileUpdate = false
     private var resumed = false
-    private var permissionMode: Mode? = null
-    private var pendingStart: Mode? = null
+    private var permissionMode: ModeRequest? = null
+    private var pendingStart: ModeRequest? = null
+    private var pendingVoiceStart = false
     private var currentAlert: FeedbackEvent? = null
-    private val backgroundColor = Color.rgb(17, 24, 32)
-    private val panel = Color.rgb(30, 45, 54)
-    private val primary = Color.rgb(241, 249, 251)
-    private val secondary = Color.rgb(184, 207, 212)
-    private val accent = Color.rgb(154, 239, 217)
-    private val border = Color.rgb(77, 105, 114)
-    private val danger = Color.rgb(255, 163, 163)
+    private var suggestedMode: Mode? = null
+    private var voiceAvailable = false
+    private var voiceStarting = false
+    private var soundPausedForVoice = false
+    private var voiceGeneration = 0
+
+    private data class ModeRequest(val mode: Mode, val fromAssistant: Boolean)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runtime = AgentRuntime.get(this)
-        if (runtime.store.introductionAccepted) showModes() else showIntroduction()
+        when {
+            !runtime.store.introductionAccepted -> showIntroduction()
+            !runtime.store.personalizationCompleted -> showPersonalizationSetup()
+            else -> showHome()
+        }
     }
 
-    private fun base(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setBackgroundColor(backgroundColor)
-        setPadding(dp(20), dp(20), dp(20), dp(20))
+    private fun base(): LinearLayout = ui.column().apply {
+        setBackgroundColor(ui.background)
+        setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20))
     }
 
     private fun showIntroduction() {
         val content = base().apply {
-            addView(label("Guide Agent", 36, primary, true))
-            addView(label("Offline assistance", 19, accent, true))
-            addView(label("Guide Agent helps you notice obstacles, environmental sounds and control your phone using facial gestures.", 21, primary))
-            addView(label("Important safety information", 24, danger, true))
-            addView(label("Guide Agent is an experimental assistance tool that complements your cane or guide dog. Keep using your mobility aid and trusted safety practices. Obstacle and drop-off detection can miss hazards. Do not rely on this demo for road crossing, stairs or independent navigation.", 20, primary))
-            addView(label("Camera and microphone data are processed in memory on your phone. The guide uses the rear camera only while Guide mode is selected. Hands-free control uses the front camera while explicitly active. You can stop any mode at any time.", 19, secondary))
-            addView(label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, secondary))
-            addView(button("I understand — continue", true) {
+            addView(ui.label("Guide Agent", 36, ui.primary, true))
+            addView(ui.label("Your offline assistant", 19, ui.accent, true))
+            addView(ui.label("Guide Agent helps you notice obstacles, environmental sounds and control your phone using facial gestures.", 21, ui.primary))
+            addView(ui.label("Important safety information", 24, ui.danger, true))
+            addView(ui.label("Guide Agent is an experimental assistance tool that complements your cane or guide dog. Keep using your mobility aid and trusted safety practices. Obstacle and drop-off detection can miss hazards. Do not rely on this demo for road crossing, stairs or independent navigation.", 20, ui.primary))
+            addView(ui.label("Camera and microphone data are processed in memory on your phone. The guide uses the rear camera only while Guide mode is selected. Hands-free control uses the front camera while explicitly active. Use the microphone by choosing Sound or speaking a request. You can stop any mode at any time.", 19, ui.secondary))
+            addView(ui.label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, ui.secondary))
+            addView(ui.button("I understand — continue", true) {
                 runtime.store.introductionAccepted = true
-                showModes()
+                showPersonalizationSetup()
             })
         }
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
     }
 
-    private fun showModes() {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(backgroundColor)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+    private fun showPersonalizationSetup() {
+        val form = PersonalizationForm(this, ui, runtime.profile, !runtime.store.hasSavedProfile)
+        val content = base().apply {
+            addView(ui.label("Make Guide Agent yours", 32, ui.primary, true))
+            addView(ui.label("Choose the assistance that fits your needs. Your preferences are saved on this phone.", 19, ui.secondary))
+            addView(form.view)
+            addView(ui.button("Save my preferences", true) {
+                runtime.updateProfile(form.selectedProfile())
+                runtime.store.personalizationCompleted = true
+                showHome()
+            })
+            addView(ui.button("Use all tools with current settings", false) {
+                runtime.store.personalizationCompleted = true
+                showHome()
+            })
         }
-        root.addView(label("Guide Agent", 30, primary, true))
-        root.addView(label("OFFLINE • ON-DEVICE", 14, accent, true))
-        alertPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = surface(panel, border)
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
+    }
+
+    private fun showHome() {
+        val root = ui.column().apply {
+            setBackgroundColor(ui.background)
+            setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10))
         }
-        modeText = label("MODE: PAUSED", 15, accent, true)
-        alert = label("Ready", 30, primary, true).apply {
+        root.addView(ui.label("Guide Agent", 28, ui.primary, true))
+        root.addView(ui.label("OFFLINE · PERSONAL ASSISTANT", 14, ui.accent))
+
+        alertPanel = ui.column().apply {
+            setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(10))
+            background = ui.surface(ui.panel, ui.border)
+        }
+        modeText = ui.label("MODE: PAUSED", 15, ui.accent, true)
+        val stopButton = ui.button("Stop", false) { stopActiveMode(false) }.apply {
+            contentDescription = "Stop active mode"
+            gravity = Gravity.CENTER
+        }
+        val statusHeader = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(modeText, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(stopButton, LinearLayout.LayoutParams(-2, -2))
+        }
+        alert = ui.label("Ready", 28, ui.primary, true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        sensorText = label("Select a mode to begin.", 17, secondary)
-        alertPanel.addView(modeText)
+        sensorText = ui.label("Select a mode or ask Guide Agent.", 16, ui.secondary)
+        alertPanel.addView(statusHeader)
         alertPanel.addView(alert)
         alertPanel.addView(sensorText)
-        root.addView(alertPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(8) })
+        root.addView(alertPanel, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = ui.dp(6)
+            bottomMargin = ui.dp(6)
+        })
 
-        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(controls)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        assistantTab = ui.button("Assistant", true) { showPage(true) }.apply { gravity = Gravity.CENTER }
+        settingsTab = ui.button("Modes & settings", false) { showPage(false) }.apply { gravity = Gravity.CENTER }
+        val tabs = LinearLayout(this).apply {
+            addView(assistantTab, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(3) })
+            addView(settingsTab, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(3) })
+        }
+        root.addView(tabs, LinearLayout.LayoutParams(-1, -2))
 
         val surfaceContainer = FrameLayout(this)
+        sound = SoundModule(this, runtime, ::showSensorStatus) { screenModeEnded(Mode.SOUND) }
+        guide = GuideModule(this, runtime, surfaceContainer, ::showSensorStatus) { screenModeEnded(Mode.GUIDE) }
+        router = ModeRouter(if (runtime.controlActive) Mode.CONTROL else Mode.IDLE,
+            runtime.feedback, start = ::startMode, stop = ::stopMode, changed = ::showMode)
+        matcher = SemanticModeMatcher(this)
+        voiceInput = OfflineVoiceInput(this)
+        voiceAvailable = voiceInput.isAvailable()
+
+        assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap) {
+            editPersonalization(true)
+        }
+        val pages = FrameLayout(this)
+        settingsPage = ScrollView(this).apply {
+            isFillViewport = true
+            addView(buildSettings())
+        }
+        pages.addView(assistantPanel.view, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(settingsPage, FrameLayout.LayoutParams(-1, -1))
+        root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(surfaceContainer, 1, 1)
-        sound = SoundModule(this, runtime, ::showSensorStatus)
-        guide = GuideModule(this, runtime, surfaceContainer, ::showSensorStatus)
-        router = ModeRouter(
-            if (runtime.controlActive) Mode.CONTROL else Mode.IDLE,
-            runtime.feedback,
-            start = ::startMode,
-            stop = ::stopMode,
-            changed = ::showMode
-        )
-        controls.addView(label("Modes", 24, primary, true))
+
+        setContentView(root)
+        assistantPanel.updateProfile(runtime.profile)
+        runtime.text.listener = { event ->
+            currentAlert = event
+            renderAlert()
+            if (event != null && event.priority >= Priority.WARNING && voiceInProgress()) {
+                main.post {
+                    if (voiceInProgress()) {
+                        cancelVoice(true)
+                        assistantReply(phrase("Voice request interrupted by a sensor alert.",
+                            "सेंसर अलर्ट के कारण आवाज़ का अनुरोध रुका।"), speak = false)
+                    }
+                }
+            }
+        }
+        runtime.controlListener = { active, message ->
+            if (!active) router.controlEnded()
+            if (router.mode == Mode.CONTROL || !active) showSensorStatus(message)
+        }
+        showPage(true)
+        showMode(router.mode)
+        if (runtime.controlActive) showSensorStatus(runtime.controlStatus)
+    }
+
+    private fun buildSettings(): LinearLayout {
+        val controls = ui.column()
+        controls.addView(ui.label("Modes", 24, ui.primary, true))
         addMode(controls, Mode.GUIDE, "Guide — obstacles and distance")
         addMode(controls, Mode.SOUND, "Sound — environmental alerts")
         addMode(controls, Mode.CONTROL, "Control — head and face gestures")
-        controls.addView(button("Stop active mode", false) {
-            router.stopCurrent()
-            showSensorStatus("Paused. Camera and microphone off.")
-        })
-        controls.addView(button("Enable hands-free accessibility service", false) {
-            router.stopCurrent()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
-        controls.addView(button("Recenter head pointer", false) {
+        controls.addView(ui.button("Stop active mode", false) { stopActiveMode(false) })
+        controls.addView(ui.button("Enable hands-free accessibility service", false, ::openAccessibilitySettings))
+        controls.addView(ui.button("Recenter head pointer", false) {
             if (runtime.controlActive) ControlService.instance?.recenter()
             else showSensorStatus("Start Control mode first.")
         })
 
-        controls.addView(label("Settings", 24, primary, true))
-        controls.addView(label("Alert language", 18, secondary, true))
+        controls.addView(ui.label("Settings", 24, ui.primary, true))
+        controls.addView(ui.label("Your assistance profile", 18, ui.secondary, true))
+        profileSummary = ui.label(AssistancePersonalization.summary(runtime.profile), 19, ui.primary)
+        controls.addView(profileSummary)
+        controls.addView(ui.button("Change assistance needs", false) { editPersonalization(false) })
+        controls.addView(ui.label("Preferred interaction", 18, ui.secondary, true))
+        inputSpinner = addSpinner(controls, "Preferred interaction", listOf("Voice first", "Text first"),
+            AssistantInput.entries.indexOf(runtime.profile.assistantInput)) { index ->
+            if (!profileUpdate) save(runtime.profile.copy(assistantInput = AssistantInput.entries[index]))
+        }
+        controls.addView(ui.label("Alert language", 18, ui.secondary, true))
         addSpinner(controls, "Alert language", listOf("English (India)", "English (US)", "Hindi"),
             listOf("en-IN", "en-US", "hi-IN").indexOf(runtime.profile.language).coerceAtLeast(0)) { index ->
             save(runtime.profile.copy(language = listOf("en-IN", "en-US", "hi-IN")[index]))
         }
-        controls.addView(label("Feedback channels", 18, secondary, true))
-        val speech = channelCheck("Speech (offline installed voice)", runtime.profile.speech)
-        val vibration = channelCheck("Vibration", runtime.profile.vibration)
-        val largeText = channelCheck("Large on-screen alert", runtime.profile.largeText)
-        controls.addView(speech)
-        controls.addView(vibration)
-        controls.addView(largeText)
-
+        controls.addView(ui.label("Feedback channels", 18, ui.secondary, true))
+        speechCheck = ui.checkBox("Speech (offline installed voice)", runtime.profile.speech)
+        vibrationCheck = ui.checkBox("Vibration", runtime.profile.vibration)
+        largeTextCheck = ui.checkBox("Large on-screen alert", runtime.profile.largeText)
+        controls.addView(speechCheck)
+        controls.addView(vibrationCheck)
+        controls.addView(largeTextCheck)
         val channelListener = android.widget.CompoundButton.OnCheckedChangeListener { button, _ ->
             if (!profileUpdate) {
-                if (!speech.isChecked && !vibration.isChecked && !largeText.isChecked) {
+                if (!speechCheck.isChecked && !vibrationCheck.isChecked && !largeTextCheck.isChecked) {
                     profileUpdate = true
                     button.isChecked = true
                     profileUpdate = false
                     showSensorStatus("Keep at least one feedback channel enabled.")
                 } else {
-                    save(runtime.profile.copy(speech = speech.isChecked, vibration = vibration.isChecked,
-                        largeText = largeText.isChecked))
+                    save(runtime.profile.copy(speech = speechCheck.isChecked, vibration = vibrationCheck.isChecked,
+                        largeText = largeTextCheck.isChecked))
                 }
             }
         }
-        speech.setOnCheckedChangeListener(channelListener)
-        vibration.setOnCheckedChangeListener(channelListener)
-        largeText.setOnCheckedChangeListener(channelListener)
-        controls.addView(label("Install your preferred offline Android text-to-speech voice before the demo. Large text and vibration remain available when speech is unavailable.", 16, secondary))
-        addSlider(controls, "Guide and sound sensitivity", 100, (runtime.profile.sensitivity * 100).toInt(),
-            { "$it%" }) { save(runtime.profile.copy(sensitivity = it / 100f)) }
+        speechCheck.setOnCheckedChangeListener(channelListener)
+        vibrationCheck.setOnCheckedChangeListener(channelListener)
+        largeTextCheck.setOnCheckedChangeListener(channelListener)
+        controls.addView(ui.label("Install your preferred offline Android text-to-speech voice before the demo. Large text and vibration remain available when speech is unavailable.", 16, ui.secondary))
+        sensitivitySlider = addSlider(controls, "Guide and sound sensitivity", 100,
+            (runtime.profile.sensitivity * 100).roundToInt(), { "$it%" }) {
+            save(runtime.profile.copy(sensitivity = it / 100f))
+        }
         addSlider(controls, "Gesture size", 70, (runtime.profile.gestureSize * 100).toInt() - 15,
             { "${it + 15}%" }) { save(runtime.profile.copy(gestureSize = (it + 15) / 100f)) }
         addSlider(controls, "Gesture hold time", 13, (runtime.profile.holdMs - 200) / 100,
             { "${200 + it * 100} ms" }) { save(runtime.profile.copy(holdMs = 200 + it * 100)) }
         val actions = GestureAction.entries
         val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None")
-        controls.addView(label("Smile action", 18, secondary, true))
+        controls.addView(ui.label("Smile action", 18, ui.secondary, true))
         addSpinner(controls, "Smile action", actionLabels, actions.indexOf(runtime.profile.smile)) {
             save(runtime.profile.copy(smile = actions[it]))
         }
-        controls.addView(label("Head-turn action", 18, secondary, true))
+        controls.addView(ui.label("Head-turn action", 18, ui.secondary, true))
         addSpinner(controls, "Head-turn action", actionLabels, actions.indexOf(runtime.profile.headTurn)) {
             save(runtime.profile.copy(headTurn = actions[it]))
         }
-        controls.addView(label("Hold your face neutral during calibration, move your head to position the cursor, then hold the selected gesture. Release before performing it again.", 17, secondary))
-        controls.addView(label("Guide mode uses Google Play Services for AR, governed by the Google Privacy Policy (policies.google.com/privacy).", 16, secondary))
+        controls.addView(ui.label("Hold your face neutral during calibration, move your head to position the cursor, then hold the selected gesture. Release before performing it again.", 17, ui.secondary))
+        controls.addView(ui.label("Guide mode uses Google Play Services for AR, governed by the Google Privacy Policy (policies.google.com/privacy).", 16, ui.secondary))
+        return controls
+    }
 
-        setContentView(root)
-        runtime.text.listener = { event ->
-            currentAlert = event
-            renderAlert()
+    private fun showPage(assistant: Boolean) {
+        if (!assistant) {
+            assistantPanel.hideKeyboard()
+            cancelVoice(true)
+            cancelInterpretation()
         }
-        runtime.controlListener = { active, message ->
-            if (!active) router.controlEnded()
-            if (router.mode == Mode.CONTROL || !active) showSensorStatus(message)
+        assistantPanel.view.visibility = if (assistant) View.VISIBLE else View.GONE
+        settingsPage.visibility = if (assistant) View.GONE else View.VISIBLE
+        assistantTab.isSelected = assistant
+        settingsTab.isSelected = !assistant
+        ui.styleButton(assistantTab, assistant)
+        ui.styleButton(settingsTab, !assistant)
+    }
+
+    private fun editPersonalization(fromAssistant: Boolean) {
+        cancelVoice(true)
+        cancelInterpretation()
+        assistantPanel.hideKeyboard()
+        val form = PersonalizationForm(this, ui, runtime.profile, false)
+        form.view.setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(12))
+        val scroll = ScrollView(this).apply { addView(form.view) }
+        AlertDialog.Builder(this)
+            .setTitle("Personalize assistance")
+            .setView(scroll)
+            .setPositiveButton("Save preferences") { _, _ ->
+                save(form.selectedProfile())
+                if (fromAssistant) assistantReply(phrase("Your assistance preferences are saved. ${AssistantLanguage.help(runtime.profile)}",
+                    "आपकी सहायता की सेटिंग सहेज ली गई हैं। ${AssistantLanguage.help(runtime.profile)}"))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun submitAssistantRequest(raw: String) {
+        val request = raw.trim().take(240)
+        if (request.isBlank()) return
+        cancelVoice(true)
+        runtime.cancelAssistantSpeech()
+        assistantPanel.hideKeyboard()
+        val previousSuggestion = suggestedMode
+        cancelInterpretation()
+        assistantPanel.addUserMessage(request)
+        when (val command = AssistantCommands.parse(request)) {
+            is AssistantCommand.UseTool -> requestMode(command.mode, true)
+            AssistantCommand.StartPreferred -> {
+                val preferred = AssistancePersonalization.preferredMode(runtime.profile)
+                if (preferred != null) requestMode(preferred, true)
+                else assistantReply(AssistantLanguage.help(runtime.profile))
+            }
+            AssistantCommand.Stop -> stopActiveMode(true)
+            AssistantCommand.Status -> replyWithStatus()
+            AssistantCommand.Help -> assistantReply(AssistantLanguage.help(runtime.profile))
+            AssistantCommand.Settings -> {
+                assistantReply(phrase("Here are all your modes and settings.", "यहाँ सभी मोड और सेटिंग्स हैं।"))
+                showPage(false)
+            }
+            AssistantCommand.Personalize -> editPersonalization(true)
+            AssistantCommand.EnableControlService -> openAccessibilitySettings()
+            AssistantCommand.Recenter -> {
+                if (runtime.controlActive) {
+                    ControlService.instance?.recenter()
+                    assistantReply(phrase("Center your face to recalibrate the pointer.", "पॉइंटर के लिए अपना चेहरा बीच में रखें।"))
+                } else assistantReply(phrase("Start hands-free control first.", "पहले हैंड्स-फ्री कंट्रोल शुरू करें।"))
+            }
+            is AssistantCommand.SetChannel -> {
+                val updated = command.applyTo(runtime.profile)
+                if (updated == null) assistantReply(phrase("Keep at least one feedback channel enabled.",
+                    "कम से कम एक अलर्ट माध्यम चालू रखें।"))
+                else {
+                    save(updated)
+                    assistantReply(phrase("Feedback preferences updated.", "अलर्ट की सेटिंग बदल गई है।"))
+                }
+            }
+            is AssistantCommand.SetSensitivity -> {
+                save(runtime.profile.copy(sensitivity = command.percent / 100f))
+                assistantReply(phrase("Guide and sound sensitivity is ${command.percent}%.",
+                    "गाइड और साउंड की संवेदनशीलता ${command.percent} प्रतिशत है।"))
+            }
+            AssistantCommand.Confirm -> {
+                if (previousSuggestion != null) requestMode(previousSuggestion, true)
+                else assistantReply(AssistantLanguage.help(runtime.profile))
+            }
+            AssistantCommand.Decline -> assistantReply(phrase("Choose another request or tool whenever you're ready.",
+                "जब चाहें कोई दूसरी सहायता चुनें।"))
+            AssistantCommand.Clarify -> assistantReply(phrase("Choose one assistance tool or say Stop. ${AssistantLanguage.help(runtime.profile)}",
+                "एक सहायता मोड चुनें या रुकिए कहें। ${AssistantLanguage.help(runtime.profile)}"))
+            AssistantCommand.Unknown -> interpretSuggestion(request)
         }
-        showMode(router.mode)
-        if (runtime.controlActive) showSensorStatus(runtime.controlStatus)
+    }
+
+    private fun interpretSuggestion(request: String) {
+        if (!AssistantCommands.canSuggestFromEmbedding(request) || runtime.feedback.current?.priority == Priority.DANGER) {
+            assistantReply(AssistantLanguage.help(runtime.profile))
+            return
+        }
+        assistantPanel.setBusy(true)
+        matcher.suggest(request) { mode ->
+            assistantPanel.setBusy(false)
+            if (!resumed || mode == null) {
+                if (resumed) assistantReply(AssistantLanguage.help(runtime.profile))
+                return@suggest
+            }
+            suggestedMode = mode
+            val title = AssistantLanguage.toolName(runtime.profile, mode)
+            assistantReply(phrase("Would you like me to start $title?", "$title शुरू करूँ?"),
+                actionLabel = phrase("Start $title", "$title शुरू करें"),
+                action = {
+                    if (suggestedMode == mode) submitAssistantRequest(AssistantLanguage.prompt(runtime.profile, mode))
+                })
+        }
+    }
+
+    private fun assistantReply(message: String, speak: Boolean = true, repeatAlert: Boolean = false,
+                               actionLabel: String? = null, action: (() -> Unit)? = null) {
+        assistantPanel.addReply(message, actionLabel, action)
+        if (!speak) return
+        if (repeatAlert && runtime.feedback.current != null) runtime.repeatCurrentAlert()
+        else runtime.announceAssistant(message)
+    }
+
+    private fun replyWithStatus() = assistantReply(AssistantLanguage.status(runtime.profile, router.mode,
+        runtime.feedback.current, sensorText.text.toString()), repeatAlert = true)
+
+    private fun phrase(english: String, hindi: String): String = AssistantLanguage.choose(runtime.profile, english, hindi)
+
+    private fun cancelInterpretation() {
+        if (!::matcher.isInitialized) return
+        matcher.cancel()
+        suggestedMode = null
+        assistantPanel.setBusy(false)
+        assistantPanel.clearAction()
     }
 
     private fun addMode(parent: LinearLayout, mode: Mode, title: String) {
-        val button = button(title, true) { requestMode(mode) }
+        val button = ui.button(title, true) { requestMode(mode, false) }
         modeButtons[mode] = button
         parent.addView(button)
     }
 
-    private fun requestMode(mode: Mode) {
+    private fun requestMode(mode: Mode, fromAssistant: Boolean) {
+        cancelInterpretation()
+        cancelVoice(false)
+        assistantPanel.hideKeyboard()
+        if (fromAssistant && router.mode == mode) {
+            replyWithStatus()
+            return
+        }
         if (mode == Mode.CONTROL && ControlService.instance == null) {
             router.stopCurrent()
             showSensorStatus("Enable Guide Agent hands-free control in Android Accessibility settings, then return here.")
+            if (fromAssistant) assistantReply(phrase("Enable the hands-free accessibility service to control your phone with your face.",
+                "चेहरे से फोन चलाने के लिए एक्सेसिबिलिटी सेवा चालू करें।"),
+                actionLabel = "Enable accessibility service", action = ::openAccessibilitySettings)
             return
         }
+        val request = ModeRequest(mode, fromAssistant)
         val permission = if (mode == Mode.SOUND) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             router.stopCurrent()
-            permissionMode = mode
-            requestPermissions(arrayOf(permission), 20)
-        } else router.select(mode)
+            permissionMode = request
+            if (fromAssistant) assistantReply(phrase("Grant the requested sensor permission to start this tool.",
+                "इस मोड के लिए आवश्यक अनुमति दें।"))
+            requestPermissions(arrayOf(permission), MODE_PERMISSION)
+        } else activateMode(request)
+    }
+
+    private fun activateMode(request: ModeRequest) {
+        router.select(request.mode)
+        if (request.fromAssistant) replyWithStatus()
+    }
+
+    private fun stopActiveMode(fromAssistant: Boolean) {
+        cancelInterpretation()
+        cancelVoice(false)
+        runtime.cancelAssistantSpeech()
+        router.stopCurrent()
+        showSensorStatus("Paused. Camera and microphone off.")
+        if (fromAssistant) assistantReply(phrase("Assistance is paused.", "सहायता रोक दी गई है।"))
+    }
+
+    private fun openAccessibilitySettings() {
+        stopActiveMode(false)
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     private fun startMode(mode: Mode): Boolean = when (mode) {
@@ -254,6 +507,12 @@ class MainActivity : Activity() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private fun screenModeEnded(mode: Mode) {
+        if (router.mode != mode) return
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        router.screenModeEnded(mode)
+    }
+
     private fun showMode(mode: Mode) {
         if (!::modeText.isInitialized) return
         modeText.text = when (mode) {
@@ -274,6 +533,7 @@ class MainActivity : Activity() {
         }
         if (mode == Mode.CONTROL) showSensorStatus(runtime.controlStatus)
         renderAlert()
+        updateVoiceUi()
     }
 
     private fun showSensorStatus(value: String) {
@@ -284,8 +544,8 @@ class MainActivity : Activity() {
         if (!::alert.isInitialized || !::router.isInitialized) return
         val event = currentAlert
         val urgent = event?.priority == Priority.DANGER
-        alertPanel.background = surface(panel, if (urgent) danger else border)
-        alert.setTextColor(if (urgent) danger else primary)
+        alertPanel.background = ui.surface(ui.panel, if (urgent) ui.danger else ui.border)
+        alert.setTextColor(if (urgent) ui.danger else ui.primary)
         alert.accessibilityLiveRegion = if (urgent) View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
             else View.ACCESSIBILITY_LIVE_REGION_POLITE
         val message = when {
@@ -298,26 +558,116 @@ class MainActivity : Activity() {
     }
 
     private fun save(profile: Profile) {
+        if (runtime.profile == profile) return
         runtime.updateProfile(profile)
+        if (!::assistantPanel.isInitialized) return
+        profileUpdate = true
+        try {
+            speechCheck.isChecked = profile.speech
+            vibrationCheck.isChecked = profile.vibration
+            largeTextCheck.isChecked = profile.largeText
+            inputSpinner.setSelection(AssistantInput.entries.indexOf(profile.assistantInput))
+            sensitivitySlider.progress = (profile.sensitivity * 100).roundToInt()
+            profileSummary.text = AssistancePersonalization.summary(profile)
+        } finally { profileUpdate = false }
+        assistantPanel.updateProfile(profile)
         renderAlert()
     }
 
+    private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized && (voiceStarting || voiceInput.active)
+
+    private fun onVoiceTap() {
+        if (voiceInProgress()) {
+            cancelVoice(true)
+            assistantReply(phrase("Voice request cancelled.", "आवाज़ का अनुरोध रद्द कर दिया गया।"), speak = false)
+            return
+        }
+        voiceAvailable = voiceInput.isAvailable()
+        if (!voiceAvailable) {
+            updateVoiceUi()
+            assistantReply(phrase("This phone needs an on-device speech recognizer. You can type or choose a suggested action.",
+                "इस फोन में ऑफलाइन आवाज़ पहचान की ज़रूरत है। अनुरोध लिखें या सुझाया गया विकल्प चुनें।"))
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), VOICE_PERMISSION)
+        } else beginVoice()
+    }
+
+    private fun beginVoice() {
+        if (!resumed || voiceInProgress()) return
+        val activeAlert = runtime.feedback.current
+        if (activeAlert != null && (activeAlert.priority >= Priority.WARNING || router.mode == Mode.SOUND)) {
+            assistantReply(phrase("A sensor alert is active. Use text or wait for the alert to end before speaking a request.",
+                "अभी अलर्ट सक्रिय है। अनुरोध लिखें या अलर्ट खत्म होने का इंतज़ार करें।"), speak = false)
+            return
+        }
+        matcher.cancel()
+        assistantPanel.setBusy(false)
+        assistantPanel.hideKeyboard()
+        runtime.cancelAssistantSpeech()
+        soundPausedForVoice = router.mode == Mode.SOUND
+        if (soundPausedForVoice) {
+            sound.stop()
+            showSensorStatus("Sound monitoring paused for this voice request.")
+        }
+        voiceStarting = true
+        val token = ++voiceGeneration
+        assistantPanel.updateVoice(true, "Starting on-device voice recognition…")
+        main.postDelayed({
+            if (token != voiceGeneration || !resumed) return@postDelayed
+            voiceStarting = false
+            voiceInput.listen(runtime.profile.language, { note ->
+                if (token == voiceGeneration) assistantPanel.updateVoice(true, note)
+            }, { result ->
+                if (token == voiceGeneration) {
+                    cancelVoice(true)
+                    when (result) {
+                        is VoiceOutcome.Transcript -> submitAssistantRequest(result.text)
+                        is VoiceOutcome.Failure -> assistantReply(result.message)
+                    }
+                }
+            })
+        }, if (soundPausedForVoice) 180L else 0L)
+    }
+
+    private fun cancelVoice(resumeSound: Boolean) {
+        if (!::voiceInput.isInitialized) return
+        val restartSound = soundPausedForVoice
+        voiceGeneration++
+        voiceStarting = false
+        soundPausedForVoice = false
+        voiceInput.cancel()
+        if (restartSound && resumeSound && resumed && router.mode == Mode.SOUND) sound.start()
+        updateVoiceUi()
+    }
+
+    private fun updateVoiceUi() {
+        if (!::assistantPanel.isInitialized || !::router.isInitialized || voiceInProgress()) return
+        val message = when {
+            !voiceAvailable -> "Voice requests need an installed on-device recognizer (Android 12+). Text requests work offline."
+            router.mode == Mode.SOUND -> "Speaking a request briefly pauses sound monitoring. Type for uninterrupted monitoring."
+            else -> "Voice requests use the microphone only while you speak."
+        }
+        assistantPanel.updateVoice(false, message)
+    }
+
     private fun addSlider(parent: LinearLayout, title: String, max: Int, initial: Int,
-                          format: (Int) -> String, changed: (Int) -> Unit) {
-        val value = label("$title — ${format(initial.coerceIn(0, max))}", 18, primary, true)
+                          format: (Int) -> String, changed: (Int) -> Unit): SeekBar {
+        val value = ui.label("$title — ${format(initial.coerceIn(0, max))}", 18, ui.primary, true)
         val seek = SeekBar(this).apply {
             id = View.generateViewId()
             this.max = max
             progress = initial.coerceIn(0, max)
-            minimumHeight = dp(56)
+            minimumHeight = ui.dp(56)
             contentDescription = title
             if (Build.VERSION.SDK_INT >= 30) stateDescription = format(progress)
-            progressTintList = ColorStateList.valueOf(accent)
-            thumbTintList = ColorStateList.valueOf(accent)
+            progressTintList = ColorStateList.valueOf(ui.accent)
+            thumbTintList = ColorStateList.valueOf(ui.accent)
         }
         value.labelFor = seek.id
         parent.addView(value)
-        parent.addView(seek, LinearLayout.LayoutParams(-1, dp(56)))
+        parent.addView(seek, LinearLayout.LayoutParams(-1, ui.dp(56)))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                 value.text = getString(R.string.slider_value, title, format(progress))
@@ -327,13 +677,14 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(bar: SeekBar?) = Unit
             override fun onStopTrackingTouch(bar: SeekBar?) = Unit
         })
+        return seek
     }
 
     private fun addSpinner(parent: LinearLayout, title: String, options: List<String>, selection: Int,
-                           changed: (Int) -> Unit) {
+                           changed: (Int) -> Unit): Spinner {
         val spinner = Spinner(this, Spinner.MODE_DROPDOWN).apply {
             contentDescription = title
-            minimumHeight = dp(56)
+            minimumHeight = ui.dp(56)
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, options).apply {
                 setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
@@ -346,72 +697,52 @@ class MainActivity : Activity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
         parent.addView(spinner, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return spinner
     }
-
-    private fun channelCheck(title: String, checked: Boolean) = CheckBox(this).apply {
-        text = title
-        textSize = 18f
-        minHeight = dp(56)
-        isChecked = checked
-        setTextColor(primary)
-        buttonTintList = ColorStateList.valueOf(accent)
-    }
-
-    private fun label(message: String, size: Int, color: Int, heading: Boolean = false) = TextView(this).apply {
-        text = message
-        textSize = size.toFloat()
-        setTextColor(color)
-        setPadding(0, dp(5), 0, dp(5))
-        if (heading) {
-            setTypeface(typeface, Typeface.BOLD)
-            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-        }
-    }
-
-    private fun button(title: String, emphasized: Boolean, action: () -> Unit) = Button(this).apply {
-        isAllCaps = false
-        text = title
-        textSize = 18f
-        setTextColor(if (emphasized) Color.rgb(12, 35, 33) else primary)
-        minHeight = dp(56)
-        gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        setPadding(dp(16), dp(10), dp(16), dp(10))
-        background = RippleDrawable(ColorStateList.valueOf(Color.rgb(111, 147, 148)),
-            surface(if (emphasized) accent else panel, border), null)
-        layoutParams = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(4)
-            bottomMargin = dp(4)
-        }
-        setOnClickListener { action() }
-    }
-
-    private fun surface(fill: Int, stroke: Int) = GradientDrawable().apply {
-        setColor(fill)
-        cornerRadius = dp(12).toFloat()
-        setStroke(dp(1), stroke)
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
-        val requested = permissionMode
+        if (!::router.isInitialized) return
+        val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        if (requestCode == VOICE_PERMISSION) {
+            if (granted) {
+                if (resumed) beginVoice() else pendingVoiceStart = true
+            } else assistantReply(phrase("Microphone permission is needed for voice requests. You can type instead.",
+                "आवाज़ के अनुरोध के लिए माइक्रोफोन की अनुमति चाहिए। आप लिख सकते हैं।"))
+            return
+        }
+        if (requestCode != MODE_PERMISSION) return
+        val requested = permissionMode ?: return
         permissionMode = null
-        if (requestCode != 20 || requested == null || !::router.isInitialized) return
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            if (resumed) router.select(requested) else pendingStart = requested
-        } else showSensorStatus("Permission denied. You can grant it from Settings and try again.")
+        if (granted) {
+            if (resumed) activateMode(requested) else pendingStart = requested
+        } else {
+            showSensorStatus("Permission denied. You can grant it from Settings and try again.")
+            if (requested.fromAssistant) assistantReply(phrase("Sensor permission is required to start this mode.",
+                "यह मोड शुरू करने के लिए सेंसर की अनुमति चाहिए।"))
+        }
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
-        pendingStart?.let { mode -> pendingStart = null; router.select(mode) }
+        if (::voiceInput.isInitialized) {
+            voiceAvailable = voiceInput.isAvailable()
+            updateVoiceUi()
+        }
+        pendingStart?.let { request -> pendingStart = null; activateMode(request) }
+        if (pendingVoiceStart) {
+            pendingVoiceStart = false
+            beginVoice()
+        }
     }
 
     override fun onPause() {
         resumed = false
         if (::router.isInitialized) {
+            cancelVoice(false)
+            cancelInterpretation()
+            runtime.cancelAssistantSpeech()
             val previous = router.mode
             router.pauseScreenModes()
             if (previous == Mode.GUIDE || previous == Mode.SOUND) showSensorStatus("Paused. Select a mode to resume.")
@@ -420,11 +751,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::voiceInput.isInitialized) cancelVoice(false)
+        if (::matcher.isInitialized) matcher.close()
         if (::sound.isInitialized) sound.close()
         if (::guide.isInitialized) guide.stop()
         runtime.text.listener = null
         runtime.controlListener = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val MODE_PERMISSION = 20
+        private const val VOICE_PERMISSION = 21
     }
 }
 

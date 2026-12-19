@@ -29,6 +29,14 @@ class ModeRouter(
         if (mode == Mode.GUIDE || mode == Mode.SOUND) stopCurrent()
     }
 
+    /** A sensor module has already released its resources after an asynchronous failure. */
+    fun screenModeEnded(ended: Mode) {
+        if (mode == ended && (ended == Mode.GUIDE || ended == Mode.SOUND)) {
+            mode = Mode.IDLE
+            changed(mode)
+        }
+    }
+
     fun controlEnded() {
         if (mode == Mode.CONTROL) {
             mode = Mode.IDLE

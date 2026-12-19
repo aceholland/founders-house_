@@ -1,0 +1,168 @@
+package org.guideagent.assistant
+
+import org.guideagent.core.Mode
+import org.guideagent.core.Profile
+import java.util.Locale
+
+enum class FeedbackChannel { SPEECH, VIBRATION, LARGE_TEXT }
+
+sealed interface AssistantCommand {
+    data class UseTool(val mode: Mode) : AssistantCommand
+    data object StartPreferred : AssistantCommand
+    data object Stop : AssistantCommand
+    data object Status : AssistantCommand
+    data object Help : AssistantCommand
+    data object Settings : AssistantCommand
+    data object Personalize : AssistantCommand
+    data object EnableControlService : AssistantCommand
+    data object Recenter : AssistantCommand
+    data class SetChannel(val channel: FeedbackChannel, val enabled: Boolean) : AssistantCommand {
+        fun applyTo(profile: Profile): Profile? {
+            val updated = when (channel) {
+                FeedbackChannel.SPEECH -> profile.copy(speech = enabled)
+                FeedbackChannel.VIBRATION -> profile.copy(vibration = enabled)
+                FeedbackChannel.LARGE_TEXT -> profile.copy(largeText = enabled)
+            }
+            return updated.takeIf { it.speech || it.vibration || it.largeText }
+        }
+    }
+    data class SetSensitivity(val percent: Int) : AssistantCommand
+    data object Confirm : AssistantCommand
+    data object Decline : AssistantCommand
+    data object Clarify : AssistantCommand
+    data object Unknown : AssistantCommand
+}
+
+/** Explicit commands are routed locally without waiting for a model. */
+object AssistantCommands {
+    private val modePhrases = mapOf(
+        Mode.GUIDE to setOf("guide", "obstacle", "obstacles", "distance", "vision", "walk", "walking",
+            "ahead", "in front", "collision", "drop off"),
+        Mode.SOUND to setOf("sound", "sounds", "siren", "sirens", "horn", "horns", "doorbell",
+            "doorbells", "alarm", "alarms", "knock", "knocks", "hearing", "noise", "noises"),
+        Mode.CONTROL to setOf("control", "hands free", "head pointer", "head gesture", "head gestures",
+            "face gesture", "facial gestures", "face", "smile", "mobility")
+    )
+    private val toolNames = mapOf(
+        Mode.GUIDE to setOf("guide", "guide mode", "obstacle detection", "vision assistance", "गाइड मोड",
+            "सामने क्या है", "रास्ता बताओ", "बाधाएं बताओ"),
+        Mode.SOUND to setOf("sound", "sound mode", "sound alerts", "hearing assistance", "साउंड मोड",
+            "आवाज सुनो", "आवाज़ सुनो", "हॉर्न सुनो", "सायरन सुनो"),
+        Mode.CONTROL to setOf("control", "control mode", "hands free control", "hands free assistance",
+            "mobility assistance", "कंट्रोल मोड", "हाथों के बिना फोन चलाओ")
+    )
+    private val activationPrefixes = listOf("start ", "activate ", "enable ", "switch to ", "turn on ",
+        "begin ", "use ", "select ", "open ")
+    private val monitoringPrefixes = listOf("check for ", "check obstacles", "detect ", "scan ",
+        "listen for ", "listen to ", "watch for ", "look for ", "alert me ", "tell me when ")
+    private val channelPatterns = mapOf(
+        "speech" to FeedbackChannel.SPEECH, "voice" to FeedbackChannel.SPEECH,
+        "spoken alerts" to FeedbackChannel.SPEECH, "vibration" to FeedbackChannel.VIBRATION,
+        "haptics" to FeedbackChannel.VIBRATION, "large text" to FeedbackChannel.LARGE_TEXT,
+        "text alerts" to FeedbackChannel.LARGE_TEXT
+    )
+
+    fun parse(request: String): AssistantCommand {
+        val text = normalize(request)
+        if (text.isBlank()) return AssistantCommand.Unknown
+        if (text in setOf("yes", "confirm", "do it", "yes please", "हाँ", "हां", "ठीक है")) {
+            return AssistantCommand.Confirm
+        }
+        if (text in setOf("no", "no thanks", "cancel suggestion", "नहीं")) return AssistantCommand.Decline
+        if (text in setOf("i can not see", "i can not hear", "i can not use my hands", "i have trouble seeing",
+                "i have trouble hearing", "मैं देख नहीं सकता", "मुझे सुनाई नहीं देता")) {
+            return AssistantCommand.Personalize
+        }
+        if (isNegated(text)) return AssistantCommand.Clarify
+        if (Regex("^(?:stop|pause|cancel|end)(?: (?:the |my |all )?(?:everything|assistance|monitoring|mode|guide(?: mode)?|sound(?: mode)?|control(?: mode)?|listening(?: for sounds)?|detecting obstacles|camera|microphone))?$").matches(text) ||
+            text in setOf("turn off all modes", "turn off guide mode", "turn off sound mode", "turn off control mode", "turn off the camera", "turn off the microphone",
+                "रुको", "रुकिए", "बंद करो", "बंद करें", "सहायता बंद करो")) return AssistantCommand.Stop
+
+        if (text in setOf("help", "help me", "hello", "hi", "what can you do", "how can you help me",
+                "show me what you can do", "मदद", "आप क्या कर सकते हैं", "नमस्ते")) return AssistantCommand.Help
+        if (text in setOf("status", "show status", "current alert", "what is the current alert", "repeat alert",
+                "what is active", "what is happening", "what are you detecting", "what did you detect",
+                "what mode is active", "which mode is active", "स्थिति", "अभी कौन सा मोड है", "अलर्ट बताओ")) {
+            return AssistantCommand.Status
+        }
+        if (text in setOf("start assistance", "start my assistance", "start recommended mode",
+                "start my assistant", "start my help", "मेरी सहायता शुरू करो")) return AssistantCommand.StartPreferred
+        if (text in setOf("settings", "open settings", "show settings", "modes and settings",
+                "show modes", "show all tools", "सेटिंग्स")) return AssistantCommand.Settings
+        if (text in setOf("personalize", "personalize my assistant", "customize my assistant",
+                "change my assistance", "change my profile", "customize my profile", "accessibility preferences",
+                "change my accessibility preferences", "मेरी सहायता बदलो") ||
+            listOf("i am blind", "i am visually impaired", "i have low vision", "i am deaf", "i am hard of hearing", "i am hearing impaired", "i have hearing loss",
+                "i have a mobility impairment", "i have limited mobility", "i have a motor impairment")
+                .any { phrase(text, it) }) return AssistantCommand.Personalize
+        if (text in setOf("enable accessibility service", "open accessibility settings", "enable hands free service")) {
+            return AssistantCommand.EnableControlService
+        }
+        if (text in setOf("recenter", "recenter pointer", "recenter head pointer", "calibrate pointer",
+                "calibrate head pointer", "पॉइंटर रीसेट करो")) return AssistantCommand.Recenter
+
+        val channel = Regex("^(turn on|turn off|enable|disable|mute|unmute) (?:the )?(.+)$").matchEntire(text)
+        if (channel != null) {
+            channelPatterns[channel.groupValues[2]]?.let {
+                return AssistantCommand.SetChannel(it, channel.groupValues[1] in setOf("turn on", "enable", "unmute"))
+            }
+        }
+        val sensitivity = Regex("^(?:set|change|adjust) (?:guide and sound |guide |sound )?sensitivity (?:to )?(\\d{1,3})(?: ?(?:%|percent))?$")
+            .matchEntire(text)
+        if (sensitivity != null) {
+            val value = sensitivity.groupValues[1].toInt()
+            return if (value in 0..100) AssistantCommand.SetSensitivity(value) else AssistantCommand.Clarify
+        }
+
+        if (phrase(text, "settings") && listOf("open ", "show ", "check ", "change ", "adjust ")
+                .any { text.startsWith(it) }) return AssistantCommand.Settings
+
+        val exactTool = toolNames.entries.firstOrNull { text in it.value }?.key
+        if (exactTool != null) return AssistantCommand.UseTool(exactTool)
+        if (text in setOf("what is ahead", "what is in front of me", "what do you see", "what can you see",
+                "guide me", "guide me ahead", "help me walk", "help me walk safely", "help me avoid obstacles", "check obstacles ahead", "check what is ahead",
+                "scan ahead", "check my surroundings")) return AssistantCommand.UseTool(Mode.GUIDE)
+        if (text in setOf("what do you hear", "what can you hear", "what sound was that", "what was that sound",
+                "listen for sounds", "listen for sound", "listen to the surroundings", "listen to sounds around me", "help me hear sounds")) {
+            return AssistantCommand.UseTool(Mode.SOUND)
+        }
+        if (text in setOf("help me use my phone without hands", "control my phone with my head",
+                "control my phone with my face", "help me control my phone hands free")) {
+            return AssistantCommand.UseTool(Mode.CONTROL)
+        }
+
+        val mentioned = modePhrases.filterValues { words -> words.any { phrase(text, it) } }.keys
+        if (mentioned.size > 1) return AssistantCommand.Clarify
+        if (mentioned.size == 1) {
+            val mode = mentioned.single()
+            if (monitoringPrefixes.any { text.startsWith(it) }) return AssistantCommand.UseTool(mode)
+            val target = activationPrefixes.firstOrNull { text.startsWith(it) }?.let { prefix ->
+                text.removePrefix(prefix).removePrefix("the ").removePrefix("my ")
+            }
+            if (target != null && (target in toolNames.getValue(mode) ||
+                    listOf("mode", "monitoring", "detection", "alerts", "assistance", "checking", "listening", "control")
+                        .any { phrase(target, it) })) return AssistantCommand.UseTool(mode)
+        }
+        return AssistantCommand.Unknown
+    }
+
+    fun normalize(request: String): String {
+        val text = request.lowercase(Locale.ROOT).replace('’', '\'')
+            .replace("don't", "do not").replace("can't", "can not").replace("what's", "what is")
+            .replace("i'm", "i am").replace("won't", "will not")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}%]+"), " ").trim()
+        return text.replace(Regex("^(?:(?:hey guide agent|hello guide agent|guide agent|hey guide|please|can you|could you|would you) )+"), "")
+            .removeSuffix(" please").trim()
+    }
+
+    fun canSuggestFromEmbedding(request: String): Boolean {
+        val text = normalize(request)
+        return text.length >= 5 && text.any { it in 'a'..'z' } &&
+            text.none { it in '\u0900'..'\u097F' } && parse(text) == AssistantCommand.Unknown
+    }
+
+    private fun isNegated(text: String): Boolean = listOf("not", "dont", "don t", "never", "without enabling",
+        "मत", "नहीं").any { phrase(text, it) }
+
+    private fun phrase(text: String, word: String): Boolean = " $text ".contains(" $word ")
+}

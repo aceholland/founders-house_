@@ -14,7 +14,9 @@ data class Profile(
     val gestureSize: Float = 0.45f,
     val holdMs: Int = 500,
     val smile: GestureAction = GestureAction.CLICK,
-    val headTurn: GestureAction = GestureAction.BACK
+    val headTurn: GestureAction = GestureAction.BACK,
+    val assistanceNeeds: Set<AssistanceNeed> = emptySet(),
+    val assistantInput: AssistantInput = AssistantInput.TEXT_FIRST
 )
 
 class ProfileStore(context: Context) {
@@ -29,7 +31,13 @@ class ProfileStore(context: Context) {
         gestureSize = preferences.getFloat("gestureSize", 0.45f).coerceIn(0.15f, 0.85f),
         holdMs = preferences.getInt("holdMs", 500).coerceIn(200, 1500),
         smile = readAction("smile", GestureAction.CLICK),
-        headTurn = readAction("headTurn", GestureAction.BACK)
+        headTurn = readAction("headTurn", GestureAction.BACK),
+        assistanceNeeds = AssistanceNeed.entries.filter {
+            it.name in preferences.getStringSet("assistanceNeeds", emptySet()).orEmpty()
+        }.toSet(),
+        assistantInput = AssistantInput.entries.find {
+            it.name == preferences.getString("assistantInput", AssistantInput.TEXT_FIRST.name)
+        } ?: AssistantInput.TEXT_FIRST
     )
 
     private fun readAction(key: String, default: GestureAction): GestureAction =
@@ -41,11 +49,20 @@ class ProfileStore(context: Context) {
             .putBoolean("largeText", profile.largeText)
             .putFloat("sensitivity", profile.sensitivity).putFloat("gestureSize", profile.gestureSize)
             .putInt("holdMs", profile.holdMs).putString("smile", profile.smile.name)
-            .putString("headTurn", profile.headTurn.name).apply()
+            .putString("headTurn", profile.headTurn.name)
+            .putStringSet("assistanceNeeds", profile.assistanceNeeds.map { it.name }.toSet())
+            .putString("assistantInput", profile.assistantInput.name).apply()
     }
 
     var introductionAccepted: Boolean
         get() = preferences.getBoolean("introductionAccepted", false)
         set(value) { preferences.edit().putBoolean("introductionAccepted", value).apply() }
+
+    var personalizationCompleted: Boolean
+        get() = preferences.getBoolean("personalizationCompleted", false)
+        set(value) { preferences.edit().putBoolean("personalizationCompleted", value).apply() }
+
+    val hasSavedProfile: Boolean
+        get() = preferences.contains("speech") || preferences.contains("sensitivity")
 }
 

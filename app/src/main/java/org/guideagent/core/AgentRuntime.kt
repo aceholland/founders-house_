@@ -10,6 +10,7 @@ class AgentRuntime private constructor(context: Context) {
     private val vibration = VibrationOutput(context) { profile }
     val text = TextOutput()
     val feedback = FeedbackEngine(listOf(speech, vibration, text))
+    private var assistantSequence = 0L
 
     var controlActive = false
         private set
@@ -29,6 +30,18 @@ class AgentRuntime private constructor(context: Context) {
         store.save(updated)
         if (!updated.speech) speech.clear()
         if (!updated.vibration) vibration.clear()
+    }
+
+    fun announceAssistant(message: String) {
+        if (!profile.speech) return
+        feedback.announceIfQuiet(FeedbackEvent("assistant:${++assistantSequence}", Priority.INFO,
+            message, 0f, Haptic.NONE), speech)
+    }
+
+    fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
+
+    fun repeatCurrentAlert() {
+        feedback.current?.let { speech.show(it, true) }
     }
 
     companion object {

@@ -13,8 +13,20 @@ if (Test-Path $toolRoot) {
 }
 $gradle = "$toolRoot\gradle-8.11.1\bin\gradle.bat"
 if (-not (Test-Path $gradle)) { $gradle = Join-Path $projectRoot 'gradlew.bat' }
+$buildArgs = @()
+$externalBuild = $null
+if (Test-Path $pathFile) {
+    $externalBuild = Join-Path $toolRoot 'app-build'
+    $buildArgs += "-PguideAgentBuildDir=$externalBuild"
+}
 Push-Location $projectRoot
 try {
-    & $gradle :app:testDebugUnitTest :app:assembleDebug @args
-    exit $LASTEXITCODE
+    & $gradle :app:testDebugUnitTest :app:assembleDebug @buildArgs @args
+    $buildExit = $LASTEXITCODE
+    if ($buildExit -eq 0 -and $externalBuild) {
+        $apkDirectory = Join-Path $projectRoot 'app\build\outputs\apk\debug'
+        New-Item -ItemType Directory -Force $apkDirectory | Out-Null
+        Copy-Item -LiteralPath (Join-Path $externalBuild 'outputs\apk\debug\app-debug.apk') -Destination $apkDirectory -Force
+    }
+    exit $buildExit
 } finally { Pop-Location }

@@ -13,6 +13,7 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
         "drop-off" to "रुकिए, सामने संभावित गड्ढा या ढलान",
         "depth-unavailable" to "दूरी पता नहीं चल रही। अपनी छड़ी का उपयोग करें।",
         "guide-unavailable" to "गाइड उपलब्ध नहीं है। अपनी छड़ी का उपयोग करें।",
+        "sound-unavailable" to "आवाज़ की निगरानी उपलब्ध नहीं है।",
         "guide-error" to "गाइड बंद हो गया है। अपनी छड़ी का उपयोग करें।"
     )
     static[event.key]?.let { return it }

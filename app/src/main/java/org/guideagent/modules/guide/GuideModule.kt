@@ -37,7 +37,8 @@ class GuideModule(
     private val activity: Activity,
     private val runtime: AgentRuntime,
     private val surfaceContainer: FrameLayout,
-    private val status: (String) -> Unit
+    private val status: (String) -> Unit,
+    private val ended: () -> Unit = {}
 ) {
     private var session: Session? = null
     private var surface: GLSurfaceView? = null
@@ -265,6 +266,7 @@ class GuideModule(
                 status(message)
                 runtime.feedback.replace("guide", listOf(FeedbackEvent("guide-error", Priority.WARNING,
                     "Guide stopped. Use your cane.", 1f, Haptic.NEAR)))
+                ended()
             }
         }
 

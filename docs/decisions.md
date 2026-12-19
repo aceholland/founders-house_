@@ -1,5 +1,12 @@
 # Demo decisions
 
+## Personalized assistant
+
+- Explicit multi-select assistance preferences are used for personalization. A profile may include vision, hearing, and hands-free assistance together. Suggested channel and input defaults are optional, and the user can edit their preferred outputs, input mode, sensitivity and gestures. Every tool remains accessible from the assistant or the direct mode controls.
+- A compact MediaPipe Universal Sentence Encoder text model runs only when an unfamiliar English request needs a suggestion. Direct commands cover mode selection, stop, status, assistance choices, settings, feedback and sensitivity. Suggestions require an explicit confirmation when the model finds a sufficiently separated similarity match. This keeps sensor activation under user control, including when a request is ambiguous or negated.
+- The assistant shares the same speech adapter as the original feedback engine. A sensor alert takes priority over assistant speech. Status replies read the current alert and module status. Conversation text is bounded to the active in-memory session, with support preferences stored locally.
+- Voice input uses Android 12+ [on-device SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer). It opens the microphone only for a user-initiated utterance. Language packs must already be installed. Sound monitoring pauses during that explicit voice request and resumes when processing finishes; text interaction is available during Sound mode. The minimum supported Android version remains API 26 for text, settings, and the existing tools.
+
 ## Guide depth
 
 | Option | Advantages | Constraints |

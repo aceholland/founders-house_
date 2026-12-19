@@ -49,6 +49,14 @@ class FeedbackEngine(private val outputs: List<FeedbackOutput>) {
 
     fun clear(source: String) = replace(source, emptyList())
 
+    /** User-initiated conversation is never queued over an active sensor alert. */
+    fun announceIfQuiet(event: FeedbackEvent, speech: FeedbackOutput): Boolean {
+        require(event.priority == Priority.INFO && event.haptic == Haptic.NONE)
+        if (current != null) return false
+        speech.show(event, false)
+        return true
+    }
+
     fun reset() {
         candidates.clear()
         update()

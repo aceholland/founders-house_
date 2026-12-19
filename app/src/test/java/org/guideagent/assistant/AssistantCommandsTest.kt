@@ -1,0 +1,56 @@
+package org.guideagent.assistant
+
+import org.guideagent.core.Mode
+import org.guideagent.core.Profile
+import org.junit.Assert.*
+import org.junit.Test
+
+class AssistantCommandsTest {
+    @Test fun practicalRequestsUseExistingModes() {
+        assertEquals(AssistantCommand.UseTool(Mode.GUIDE), AssistantCommands.parse("Hey Guide Agent, check obstacles ahead please"))
+        assertEquals(AssistantCommand.UseTool(Mode.SOUND), AssistantCommands.parse("Listen for vehicle horns"))
+        assertEquals(AssistantCommand.UseTool(Mode.SOUND), AssistantCommands.parse("Could you please listen for sirens?"))
+        assertEquals(AssistantCommand.UseTool(Mode.CONTROL), AssistantCommands.parse("Start hands-free control"))
+        assertEquals(AssistantCommand.UseTool(Mode.GUIDE), AssistantCommands.parse("What's in front of me?"))
+        assertEquals(AssistantCommand.UseTool(Mode.SOUND), AssistantCommands.parse("आवाज़ सुनो"))
+    }
+
+    @Test fun explicitStopAndPersonalizedStartWorkWithoutModel() {
+        assertEquals(AssistantCommand.Stop, AssistantCommands.parse("Stop everything"))
+        assertEquals(AssistantCommand.Stop, AssistantCommands.parse("Turn off guide mode"))
+        assertEquals(AssistantCommand.Stop, AssistantCommands.parse("Please stop listening"))
+        assertEquals(AssistantCommand.StartPreferred, AssistantCommands.parse("Start my assistance"))
+        assertEquals(AssistantCommand.Status, AssistantCommands.parse("Repeat alert"))
+        assertEquals(AssistantCommand.Personalize, AssistantCommands.parse("I am hard of hearing"))
+        assertEquals(AssistantCommand.Personalize, AssistantCommands.parse("I can't see"))
+        assertEquals(AssistantCommand.Settings, AssistantCommands.parse("Open settings"))
+        assertEquals(AssistantCommand.Settings, AssistantCommands.parse("Open sound settings"))
+    }
+
+    @Test fun negationAndConflictingModesRequireClarification() {
+        assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Don't start guide mode"))
+        assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Start guide and sound"))
+        assertFalse(AssistantCommands.canSuggestFromEmbedding("Never turn on the camera"))
+        assertFalse(AssistantCommands.canSuggestFromEmbedding("Start guide and sound"))
+        assertEquals(AssistantCommand.Unknown, AssistantCommands.parse("What is the capital of India?"))
+        assertEquals(AssistantCommand.Unknown, AssistantCommands.parse("Help me learn about hearing loss"))
+        assertEquals(AssistantCommand.Confirm, AssistantCommands.parse("yes"))
+        assertEquals(AssistantCommand.Decline, AssistantCommands.parse("no"))
+    }
+
+    @Test fun feedbackCommandsRespectAtLeastOneEnabledChannel() {
+        val turnOffSpeech = AssistantCommands.parse("Turn off speech") as AssistantCommand.SetChannel
+        assertEquals(FeedbackChannel.SPEECH, turnOffSpeech.channel)
+        assertFalse(turnOffSpeech.applyTo(Profile())!!.speech)
+        assertNull(turnOffSpeech.applyTo(Profile(speech = true, vibration = false, largeText = false)))
+        assertEquals(AssistantCommand.SetSensitivity(75), AssistantCommands.parse("Set sensitivity to 75 percent"))
+        assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Set sensitivity to 200"))
+    }
+
+    @Test fun semanticSuggestionsRejectWeakAndAmbiguousScores() {
+        assertEquals(Mode.GUIDE, chooseSuggestedMode(mapOf(Mode.GUIDE to 0.81, Mode.SOUND to 0.55, Mode.CONTROL to 0.4)))
+        assertNull(chooseSuggestedMode(mapOf(Mode.GUIDE to 0.59, Mode.SOUND to 0.1)))
+        assertNull(chooseSuggestedMode(mapOf(Mode.GUIDE to 0.8, Mode.SOUND to 0.77)))
+        assertNull(chooseSuggestedMode(mapOf(Mode.GUIDE to Double.NaN, Mode.SOUND to 0.9)))
+    }
+}

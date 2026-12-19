@@ -3,166 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf6eb">
-  <meta name="description" content="Download Guide Agent for Android and set up offline assistance for vision, hearing and mobility.">
-  <title>Install Guide Agent for Android</title>
+  <meta name="theme-color" content="#faf7ef">
+  <meta name="description" content="Install Guide Agent and use it offline to check for obstacles, listen for sounds or control your Android phone.">
+  <title>Guide Agent for Android</title>
   <link rel="icon" type="image/png" href="./guide-agent.png">
   <style>
-    :root {
-      color-scheme: light;
-      font: 100%/1.55 system-ui, sans-serif;
-      color: #231f20;
-      background: #faf6eb;
-    }
+    :root { color-scheme: light; font: 100%/1.55 system-ui, sans-serif; color: #24221f; background: #faf7ef; }
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; }
-    main {
-      width: min(66rem, 100%);
-      margin: clamp(1.25rem, 10vh, 7rem) auto 3rem;
-      padding: 0 clamp(1rem, 4vw, 2.5rem);
-    }
-    .card {
-      display: grid;
-      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-      border: 1px solid #4c4540;
-      border-radius: 1.75rem;
-      background: #fffcf5;
-    }
-    .intro, .instructions {
-      padding: clamp(1.5rem, 4vw, 3.25rem);
-      min-width: 0;
-    }
-    .intro {
-      border-radius: 1.7rem 0 0 1.7rem;
-      background: linear-gradient(145deg, #ffe67a 0%, #fff0ac 65%, #fbdaba 100%);
-    }
-    .icon {
-      display: block;
-      width: 4.5rem;
-      height: 4.5rem;
-      margin-bottom: 1.5rem;
-    }
-    h1, h2, p { margin: 0; }
-    h1 {
-      font-size: clamp(2.7rem, 5.5vw, 4.5rem);
-      letter-spacing: -.06em;
-      line-height: 1.02;
-      font-weight: 750;
-      overflow-wrap: anywhere;
-    }
-    .version {
-      margin: .75rem 0 1rem;
-      font-size: .95rem;
-      font-weight: 650;
-    }
-    .description { max-width: 34ch; font-size: 1.16rem; }
-    a { color: #493346; text-underline-offset: .2em; }
-    .download {
-      display: inline-flex;
-      justify-content: center;
-      align-items: center;
-      gap: .7em;
-      min-height: 3.5rem;
-      margin-top: 2rem;
-      padding: .8rem 1.45rem;
-      border: 2px solid #231f20;
-      border-radius: 1rem;
-      background: #231f20;
-      color: #fff;
-      font-weight: 725;
-      font-size: 1.12rem;
-      text-decoration: none;
-    }
-    .download:hover { background: #4c3445; }
-    .download span { font-size: 1.35em; line-height: 1; }
-    .file { margin-top: .65rem; color: #504138; font-size: .93rem; }
-    .scan {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin: 1.5rem 0 0;
-    }
-    .scan img { width: 7.5rem; max-width: 100%; height: auto; }
-    .scan figcaption { max-width: 13ch; font-weight: 650; }
-    h2 {
-      font-size: clamp(1.45rem, 2.7vw, 2rem);
-      letter-spacing: -.035em;
-      line-height: 1.2;
-    }
-    ol { margin: 1.25rem 0 0; padding-left: 1.6em; }
-    li { padding-left: .2em; }
-    li + li { margin-top: .8rem; }
-    li::marker { color: #76304d; font-weight: 750; }
-    details {
-      border-top: 1px solid #ccc4b8;
-      margin-top: .2rem;
-      padding: 0 .1rem;
-    }
-    details:first-of-type { margin-top: 1.75rem; }
-    summary {
-      min-height: 3.1rem;
-      padding: .8rem 0;
-      font-weight: 650;
-      cursor: pointer;
-    }
-    summary::marker { color: #76304d; }
-    details p { padding: 0 0 .85rem; }
-    .alternate {
-      display: inline-flex;
-      align-items: center;
-      min-height: 3rem;
-      font-weight: 650;
-    }
-    :focus-visible {
-      outline: 3px solid #173f80;
-      outline-offset: 4px;
-    }
-    @media (max-width: 48rem) {
-      main { margin-top: 1rem; padding-inline: min(1rem, 4vw); }
-      .card { grid-template-columns: minmax(0, 1fr); }
-      .intro, .instructions { padding: min(1.5rem, 6vw); }
-      .intro { border-radius: 1.7rem 1.7rem 0 0; }
-      .download { width: 100%; padding-inline: min(1rem, 3vw); }
-      .scan { display: none; }
+    main { width: min(100%, 36rem); margin: clamp(2rem, 8vh, 6rem) auto; padding: 0 clamp(1rem, 5vw, 2rem); }
+    header { display: flex; align-items: center; gap: .7rem; }
+    header img { width: 3rem; height: 3rem; }
+    h1 { font-size: clamp(1.9rem, 6vw, 2.5rem); line-height: 1.1; letter-spacing: -.045em; margin: 0; }
+    .intro { font-size: 1.2rem; max-width: 32ch; margin: 1.5rem 0; }
+    a { color: #593143; text-underline-offset: .2em; }
+    .download { display: inline-flex; min-height: 3.5rem; padding: .85rem 1.5rem; align-items: center; justify-content: center; background: #24221f; border-radius: .85rem; color: white; font-weight: 700; text-decoration: none; }
+    .download:hover, .download:focus-visible { background: #483344; }
+    .file { font-size: .95rem; margin: .55rem 0 1.7rem; color: #514a46; }
+    details { border-top: 1px solid #c9c2b7; }
+    summary { cursor: pointer; padding: .85rem .1rem; min-height: 3rem; font-weight: 650; }
+    summary::marker { color: #823757; }
+    ol { padding-left: 1.5rem; margin-top: 0; }
+    li + li { margin-top: .65rem; }
+    details p { margin: 0 0 1rem; }
+    .alternate { display: inline-flex; min-height: 3rem; align-items: center; }
+    figure { display: flex; gap: 1rem; align-items: center; margin: 0 0 1.25rem; }
+    figure img { width: 10.25rem; height: auto; max-width: 52%; }
+    :focus-visible { outline: 3px solid #173f80; outline-offset: 3px; }
+    @media (max-width: 48rem) { .on-computer { display: none; } }
+    @media (max-width: 28rem) {
+      main { margin-block: 1rem; }
+      .intro { margin-block: 1rem; }
+      .download { width: 100%; }
     }
   </style>
 </head>
 <body>
   <main>
-    <div class="card">
-      <header class="intro">
-        <img class="icon" src="./guide-agent.png" alt="" width="72" height="72">
-        <h1>Guide Agent</h1>
-        <p class="version">Android demo · Version 0.8.1</p>
-        <p class="description">An offline assistant for vision, hearing and mobility. Choose voice, large text or vibration to suit you.</p>
-        <a class="download" aria-describedby="download-details" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.1/guide-agent-0.8.1-arm64.apk">
-          <span aria-hidden="true">↓</span> Download for Android
-        </a>
-        <p class="file" id="download-details">212 MB APK · Android 8 or later · ARM64</p>
-        <figure class="scan">
-          <img src="./install-qr.png" width="120" height="120" alt="QR code for this install page">
-          <figcaption>Scan to open on your phone</figcaption>
-        </figure>
-      </header>
-      <section class="instructions" aria-labelledby="steps-title">
-        <h2 id="steps-title">Install on your phone</h2>
-        <ol>
-          <li>Tap <strong>Download for Android</strong>. When the download finishes, tap the file in your browser or your Downloads folder.</li>
-          <li>Tap <strong>Install</strong>, then <strong>Open</strong>.</li>
-          <li>Choose your assistance preferences. Guide Agent asks for the camera or microphone when you choose a feature that uses it.</li>
-        </ol>
-        <details>
-          <summary>Android asks to allow installation</summary>
-          <p>On the prompt, tap <strong>Settings</strong> and enable <strong>Allow from this source</strong> for the app opening the download. Go back and tap <strong>Install</strong>. You can turn that permission off afterward.</p>
-        </details>
-        <details>
-          <summary>My phone says the app is incompatible</summary>
-          <p>If your phone runs Android 8 or later, try the larger download with support for more processors.</p>
-          <a class="alternate" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.1/guide-agent-0.8.1-universal.apk">Download for other Android phones (332 MB)</a>
-        </details>
-      </section>
-    </div>
+    <header><img src="./guide-agent.png" alt="" width="48" height="48"><h1>Guide Agent</h1></header>
+    <p class="intro">Offline help with vision, hearing and hands-free control.</p>
+    <a class="download" aria-describedby="download-details" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.2/guide-agent-0.8.2-arm64.apk">Download for Android</a>
+    <p class="file" id="download-details">Version 0.8.2 · 212 MB · Android 8+</p>
+    <details>
+      <summary>Install or update</summary>
+      <ol>
+        <li>Tap <strong>Download for Android</strong>. Open the finished download.</li>
+        <li>Tap <strong>Install</strong> or <strong>Update</strong>, then <strong>Open</strong>.</li>
+      </ol>
+      <p>If Android asks for permission, tap <strong>Settings</strong>, enable <strong>Allow from this source</strong>, then go back to the installer.</p>
+      <p>For phones that report an incompatible app, use the <a class="alternate" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.2/guide-agent-0.8.2-universal.apk">download for other processors (332 MB)</a>.</p>
+    </details>
+    <details>
+      <summary>How to use Guide Agent</summary>
+      <p>Open Guide Agent and choose one of the three actions on the Assistant screen.</p>
+      <ol>
+        <li><strong>Check obstacles ahead.</strong> Allow camera access. Hold the phone upright with its rear camera facing forward. Keep using your mobility aid.</li>
+        <li><strong>Listen for sounds.</strong> Allow microphone access and keep Guide Agent open. Try playing a doorbell or horn from another device.</li>
+        <li><strong>Start hands-free control.</strong> Follow the accessibility setup, return and tap the same action again. Allow camera access and face the front camera.</li>
+      </ol>
+      <p>Wait for the tool to report that it is ready. Tap <strong>Test feedback</strong> to try your selected outputs. Tap <strong>Stop</strong> to finish. Find reading, stories and forms in <strong>More assistance tools</strong>.</p>
+      <p>Using the touch and vibration menu? Tap <strong>Next tool</strong> to cycle through Guide, Sound and Control, then tap the selected tool’s Start button.</p>
+    </details>
+    <details class="on-computer">
+      <summary>Scan with your phone</summary>
+      <figure><img src="./install-qr.png" alt="QR code for this install page" width="164" height="164"><figcaption>Point your phone camera at this code to open the download page.</figcaption></figure>
+    </details>
   </main>
 </body>
 </html>

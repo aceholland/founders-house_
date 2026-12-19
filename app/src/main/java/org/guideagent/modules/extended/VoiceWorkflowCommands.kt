@@ -8,6 +8,7 @@ import java.util.Locale
 
 internal sealed interface VoiceWorkflowAction {
     data class OpenTool(val tool: AdditionalTool) : VoiceWorkflowAction
+    data class FillRegistration(val tool: AdditionalTool) : VoiceWorkflowAction
     data class StartMode(val mode: Mode) : VoiceWorkflowAction
     data class Navigate(val action: String) : VoiceWorkflowAction
     data class GuideInstruction(val request: String) : VoiceWorkflowAction
@@ -38,6 +39,10 @@ internal object VoiceWorkflowCommands {
         "open facial cues" to VoiceWorkflowAction.OpenTool(AdditionalTool.SOCIAL),
         "open sound training" to VoiceWorkflowAction.OpenTool(AdditionalTool.SOUND_TRAINER),
         "open trusted contact" to VoiceWorkflowAction.OpenTool(AdditionalTool.CONTACT),
+        "hospital registration" to VoiceWorkflowAction.OpenTool(AdditionalTool.HOSPITAL_REGISTRATION),
+        "client registration" to VoiceWorkflowAction.OpenTool(AdditionalTool.CLIENT_REGISTRATION),
+        "fill hospital form" to VoiceWorkflowAction.FillRegistration(AdditionalTool.HOSPITAL_REGISTRATION),
+        "fill client form" to VoiceWorkflowAction.FillRegistration(AdditionalTool.CLIENT_REGISTRATION),
         "start guide" to VoiceWorkflowAction.StartMode(Mode.GUIDE),
         "describe guide path" to VoiceWorkflowAction.GuideInstruction("describe guide path"),
         "check left path" to VoiceWorkflowAction.GuideInstruction("check left path"),
@@ -80,6 +85,8 @@ internal object VoiceWorkflowCommands {
     )
 
     val approvedCommands: List<String> get() = commands.keys.toList()
+    fun registrationCommand(tool: AdditionalTool): String? =
+        commands.entries.firstOrNull { it.value == VoiceWorkflowAction.FillRegistration(tool) }?.key
     val guideCommands: List<String> get() = commands.filterValues { it is VoiceWorkflowAction.GuideInstruction }.keys.toList()
 
     // This vocabulary is fixed across all challenges. It never favors the currently issued phrase.

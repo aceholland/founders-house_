@@ -66,9 +66,13 @@ class AgentRuntime private constructor(context: Context) {
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
 
     fun speakExplicit(message: String, language: String? = null, onUnavailable: ((String) -> Unit)? = null): Boolean {
+        return speakPrompt(message, language, onUnavailable, null)
+    }
+
+    internal fun speakPrompt(message: String, language: String?, onUnavailable: ((String) -> Unit)?, onSpoken: (() -> Unit)?): Boolean {
         if (feedback.current?.priority in setOf(Priority.WARNING, Priority.DANGER)) return false
         speech.speakExplicit(FeedbackEvent("assistant:${++assistantSequence}", Priority.INFO,
-            message, 0f, Haptic.NONE), language, onUnavailable)
+            message, 0f, Haptic.NONE), language, onUnavailable, onSpoken)
         return true
     }
 

@@ -13,5 +13,7 @@ enum class AdditionalTool(val title: String, val request: String, val detail: St
     ROUTE("Accessible routes", "Open accessible routes", "Plan imported pedestrian routes, GPS progress and local accessibility reports"),
     BRAILLE("Braille touch reader", "Open Braille reader", "Read English or Hindi Braille and sensor alerts using six touch zones"),
     KIOSK("Kiosk and payment assistance", "Open kiosk help", "Read screen text and practise confirming payment details"),
+    HOSPITAL_REGISTRATION("Hospital registration", "Start hospital registration", "Prepare check-in details and review them before handing them to the hospital"),
+    CLIENT_REGISTRATION("Client registration", "Start client registration", "Prepare a registration for one client and review the details with them"),
     CONTACT("Trusted contact", "Open trusted contact", "Save a trusted person and prepare a call or message")
 }

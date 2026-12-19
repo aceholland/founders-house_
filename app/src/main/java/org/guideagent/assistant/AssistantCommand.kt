@@ -135,7 +135,13 @@ object AssistantCommands {
                 text in setOf("accessible route", "accessible places", "wheelchair route", "plan an accessible route",
                     "plan route", "navigation", "find accessible places") -> AdditionalTool.ROUTE
                 text in setOf("braille", "read braille", "read in braille", "braille reader") -> AdditionalTool.BRAILLE
-                text in setOf("kiosk help", "read kiosk", "payment assistance", "prepare payment", "read kiosk screen") ->
+                text in setOf("hospital registration", "register at a hospital", "register at the hospital", "hospital check in",
+                    "hospital checkin", "check me in at the hospital", "fill hospital form", "fill out a hospital form",
+                    "register a patient", "hospital form", "अस्पताल में पंजीकरण") -> AdditionalTool.HOSPITAL_REGISTRATION
+                text in setOf("client registration", "register a client", "register a new client", "register client",
+                    "client onboarding", "fill client form", "fill out a client form", "ग्राहक पंजीकरण") -> AdditionalTool.CLIENT_REGISTRATION
+                text in setOf("kiosk help", "read kiosk", "payment assistance", "prepare payment", "make a payment",
+                    "pay a bill", "help me pay", "kiosk check in", "kiosk registration", "read kiosk screen") ->
                     AdditionalTool.KIOSK
                 text in setOf("trusted contact", "human help", "contact a trusted person", "call for help", "मदद के लिए संपर्क") ->
                     AdditionalTool.CONTACT

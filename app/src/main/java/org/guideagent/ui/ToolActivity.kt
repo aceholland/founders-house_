@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.View
@@ -36,6 +37,7 @@ import org.guideagent.modules.extended.buildBraillePanel
 import org.guideagent.modules.extended.buildCommunicationPanel
 import org.guideagent.modules.extended.buildKioskPanel
 import org.guideagent.modules.extended.buildReadPanel
+import org.guideagent.modules.extended.buildRegistrationPanel
 import org.guideagent.modules.extended.buildRoutePanel
 import org.guideagent.modules.extended.buildScenePanel
 import org.guideagent.modules.extended.buildSignPlaybackPanel
@@ -54,6 +56,9 @@ class ToolActivity : Activity() {
     internal val activity: Activity get() = this
     private val main = Handler(Looper.getMainLooper())
     private val voice by lazy { OfflineVoiceInput(this) }
+    private var interviewFailure: ((String) -> Unit)? = null
+    private var promptTimeout: Runnable? = null
+    private var interviewTurn = 0L
     private lateinit var statusView: TextView
     private lateinit var resultView: TextView
     private lateinit var alertView: TextView
@@ -66,11 +71,17 @@ class ToolActivity : Activity() {
     private var permissionPending = false
     private var requiredPermission: String? = null
     private var documentResult: ((Uri) -> Unit)? = null
+    private var documentCancelled: (() -> Unit)? = null
+    private var registrationVerified: ((Long) -> Unit)? = null
+    private var registrationDeadline: Long? = null
     private var deviceAuthAction: (() -> Unit)? = null
     private var authenticatedAction: (() -> Unit)? = null
     private var authCancellation: CancellationSignal? = null
     private var recentPreview = 0L
     private val feedbackListener: (FeedbackEvent?) -> Unit = { event ->
+        if (event?.priority == Priority.WARNING || event?.priority == Priority.DANGER) {
+            interviewFailure?.invoke("The interview paused for a sensor alert.")
+        }
         if (::alertView.isInitialized) {
             alertView.visibility = if (event == null) View.GONE else View.VISIBLE
             if (event != null) {
@@ -132,6 +143,8 @@ class ToolActivity : Activity() {
                 AdditionalTool.ROUTE -> buildRoutePanel(this@ToolActivity)
                 AdditionalTool.BRAILLE -> buildBraillePanel(this@ToolActivity)
                 AdditionalTool.KIOSK -> buildKioskPanel(this@ToolActivity)
+                AdditionalTool.HOSPITAL_REGISTRATION -> buildRegistrationPanel(this@ToolActivity, hospital = true)
+                AdditionalTool.CLIENT_REGISTRATION -> buildRegistrationPanel(this@ToolActivity, hospital = false)
                 AdditionalTool.CONTACT -> buildTrustedContactPanel(this@ToolActivity)
             })
             addView(contents)
@@ -237,12 +250,17 @@ class ToolActivity : Activity() {
         documentPicker(Intent.ACTION_OPEN_DOCUMENT, mimeType, null, callback)
     }
 
-    internal fun createDocument(mimeType: String, name: String, callback: (Uri) -> Unit) {
-        documentPicker(Intent.ACTION_CREATE_DOCUMENT, mimeType, name, callback)
+    internal fun createDocument(mimeType: String, name: String, onCancel: () -> Unit = {}, callback: (Uri) -> Unit) {
+        documentPicker(Intent.ACTION_CREATE_DOCUMENT, mimeType, name, callback, onCancel)
     }
 
-    private fun documentPicker(action: String, mimeType: String, name: String?, callback: (Uri) -> Unit) {
+    private fun documentPicker(action: String, mimeType: String, name: String?, callback: (Uri) -> Unit, onCancel: () -> Unit = {}) {
+        if (documentResult != null) {
+            onCancel()
+            return
+        }
         documentResult = callback
+        documentCancelled = onCancel
         try {
             startActivityForResult(Intent(action).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -252,6 +270,8 @@ class ToolActivity : Activity() {
             }, TOOL_DOCUMENT)
         } catch (_: RuntimeException) {
             documentResult = null
+            documentCancelled = null
+            onCancel()
             status("No document picker is available.")
         }
     }
@@ -306,6 +326,42 @@ class ToolActivity : Activity() {
         if (approved && action != null && !isDestroyed) {
             if (resumed) action() else authenticatedAction = action
         } else if (!approved && !isDestroyed) status("Device authentication was cancelled or unsuccessful.")
+    }
+
+    internal fun verifyRegistrationHandoff(hospital: Boolean, approved: (Long) -> Unit) {
+        if (!resumed || registrationVerified != null) return
+        if (runtime.feedback.current?.priority == Priority.DANGER) {
+            status("Wait until the current hazard alert has cleared.")
+            return
+        }
+        val tool = if (hospital) AdditionalTool.HOSPITAL_REGISTRATION else AdditionalTool.CLIENT_REGISTRATION
+        if (tool.name != intent.getStringExtra(EXTRA_TOOL)) return
+        registrationVerified = approved
+        try {
+            startActivityForResult(Intent(this, ToolActivity::class.java)
+                .putExtra(EXTRA_TOOL, AdditionalTool.VOICE_WORKFLOW.name)
+                .putExtra(EXTRA_REGISTRATION_MATCH, tool.name), TOOL_REGISTRATION_VERIFY)
+        } catch (_: ActivityNotFoundException) {
+            registrationVerified = null
+            status("Could not open voice verification.")
+        }
+    }
+
+    internal fun finishRegistrationVerification(tool: AdditionalTool) {
+        if (!resumed || tool.name != intent.getStringExtra(EXTRA_REGISTRATION_MATCH)) return
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_REGISTRATION_MATCH, tool.name)
+            .putExtra(EXTRA_MATCH_TIME, SystemClock.elapsedRealtime()))
+        finish()
+    }
+
+    private fun resumeRegistrationHandoff() {
+        val deadline = registrationDeadline ?: return
+        val callback = registrationVerified
+        registrationVerified = null
+        registrationDeadline = null
+        if (SystemClock.elapsedRealtime() >= deadline || runtime.feedback.current?.priority == Priority.DANGER) {
+            status("Verify your voice again when you are ready to fill the provider form.")
+        } else callback?.invoke(deadline)
     }
 
     internal fun launchVerifiedWorkflow(tool: AdditionalTool, request: String) {
@@ -421,6 +477,50 @@ class ToolActivity : Activity() {
         }
     }
 
+    internal fun speakThenListen(prompt: String, onFailure: (String) -> Unit, onAnswer: (String) -> Unit) {
+        stopSpokenInterview()
+        if (!resumed || !voice.isAvailable()) {
+            onFailure("An on-device speech recognizer is required. You can type your answers.")
+            return
+        }
+        stopCamera()
+        stopListening()
+        val turn = ++interviewTurn
+        fun fail(message: String) {
+            if (turn != interviewTurn) return
+            stopSpokenInterview()
+            onFailure(message)
+        }
+        interviewFailure = ::fail
+        promptTimeout = Runnable { fail("The spoken prompt timed out.") }.also { main.postDelayed(it, 25_000L) }
+        val accepted = runtime.speakPrompt(prompt, null, ::fail) {
+            if (turn != interviewTurn || !resumed) return@speakPrompt
+            promptTimeout?.let(main::removeCallbacks)
+            promptTimeout = null
+            voice.listen(runtime.profile.language, ::status) { outcome ->
+                if (turn != interviewTurn || !resumed) return@listen
+                when (outcome) {
+                    is VoiceOutcome.Transcript -> {
+                        stopSpokenInterview()
+                        onAnswer(outcome.text)
+                    }
+                    is VoiceOutcome.Failure -> fail(outcome.message)
+                }
+            }
+        }
+        if (!accepted) fail("The interview paused for a sensor alert.")
+    }
+
+    internal fun stopSpokenInterview() {
+        if (interviewFailure == null) return
+        interviewTurn++
+        interviewFailure = null
+        promptTimeout?.let(main::removeCallbacks)
+        promptTimeout = null
+        voice.cancel()
+        runtime.cancelAssistantSpeech()
+    }
+
     internal fun openTrustedContact() {
         startActivity(Intent(this, ToolActivity::class.java).putExtra(EXTRA_TOOL, AdditionalTool.CONTACT.name))
     }
@@ -487,10 +587,12 @@ class ToolActivity : Activity() {
             action()
         }
         authenticatedAction?.let { action -> authenticatedAction = null; action() }
+        resumeRegistrationHandoff()
     }
 
     override fun onPause() {
         resumed = false
+        stopSpokenInterview()
         stopCamera()
         stopListening()
         cleanups.forEach { runCatching(it) }
@@ -522,14 +624,34 @@ class ToolActivity : Activity() {
             finishDeviceAuth(resultCode == RESULT_OK)
             return
         }
+        if (requestCode == TOOL_REGISTRATION_VERIFY) {
+            val matchedAt = data?.getLongExtra(EXTRA_MATCH_TIME, -1L) ?: -1L
+            if (registrationVerified != null && resultCode == RESULT_OK && matchedAt >= 0L &&
+                SystemClock.elapsedRealtime() - matchedAt in 0L until 120_000L &&
+                data?.getStringExtra(EXTRA_REGISTRATION_MATCH) == intent.getStringExtra(EXTRA_TOOL)) {
+                registrationDeadline = matchedAt + 120_000L
+                if (resumed) resumeRegistrationHandoff()
+            } else {
+                registrationVerified = null
+                registrationDeadline = null
+                status("Provider handoff cancelled or expired. You can review the form again.")
+            }
+            return
+        }
         if (requestCode != TOOL_DOCUMENT) return
         val callback = documentResult
+        val cancelled = documentCancelled
         documentResult = null
+        documentCancelled = null
         val uri = data?.data
-        if (resultCode == RESULT_OK && uri != null) callback?.invoke(uri)
+        if (resultCode == RESULT_OK && uri != null) callback?.invoke(uri) else cancelled?.invoke()
     }
 
     override fun onDestroy() {
+        registrationVerified = null
+        registrationDeadline = null
+        documentResult = null
+        documentCancelled = null
         deviceAuthAction = null
         authenticatedAction = null
         authCancellation?.cancel()
@@ -541,6 +663,9 @@ class ToolActivity : Activity() {
         const val EXTRA_TOOL = "guide_agent_tool"
         const val EXTRA_REQUEST = "guide_agent_request"
         const val EXTRA_RETURN_TO_PAYMENT = "guide_agent_return_to_payment"
+        internal const val EXTRA_REGISTRATION_MATCH = "guide_agent_registration_match"
+        private const val EXTRA_MATCH_TIME = "guide_agent_match_time"
+        private const val TOOL_REGISTRATION_VERIFY = 64
         private const val TOOL_PERMISSION = 61
         private const val TOOL_DOCUMENT = 62
         private const val TOOL_AUTH = 63

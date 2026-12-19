@@ -29,13 +29,17 @@ import java.util.concurrent.atomic.AtomicReference
 internal fun buildReadPanel(host: ToolActivity): LinearLayout = buildTextScanner(host, false)
 
 internal fun buildKioskPanel(host: ToolActivity): LinearLayout = host.ui.column().apply {
-    addView(buildTextScanner(host, true))
-    addView(buildPaymentPanel(host))
+    val payment = buildPaymentPanel(host)
+    val request = host.intent.getStringExtra(ToolActivity.EXTRA_REQUEST).orEmpty()
+    val paymentFirst = Regex("""(?:\bpay(?:ment)?\b|भुगतान)""", RegexOption.IGNORE_CASE).containsMatchIn(request)
+    if (paymentFirst) addView(payment.view)
+    addView(buildTextScanner(host, true, payment))
+    if (!paymentFirst) addView(payment.view)
 }
 
 private data class OcrRequest(val language: String, val advanced: Boolean, val singleLine: Boolean)
 
-private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
+private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskPaymentForm? = null): LinearLayout {
     val ui = host.ui
     val root = ui.column()
     val preview = ImageView(host).apply {
@@ -99,10 +103,11 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
     var kioskLines = emptyList<OcrLine>()
     var kioskReadAt = 0L
     var clearKioskTarget = {}
+    var guided: KioskWorkflowPanel? = null
     val corrections = OcrCorrections(host)
     val reader = OfflineTextReader(host)
 
-    fun displayReading(reading: Result<OcrReading>, readingLanguage: String) {
+    fun displayReading(reading: Result<OcrReading>, readingLanguage: String, fromCamera: Boolean) {
         reading.fold({ value ->
             if (kiosk) {
                 kioskLines = value.lines
@@ -120,7 +125,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
                     if (positioned.isBlank()) text else positioned
                 } else text
             val speechLanguage = if (text.isNotBlank()) ocrSpeechLanguage(readingLanguage, text) else null
-            host.result(message, speechLanguage = speechLanguage)
+            if (guided?.onReading(value.lines, fromCamera) != true) host.result(message, speechLanguage = speechLanguage)
             if (text.isNotBlank()) {
                 val notes = listOfNotNull(value.note,
                     "Low confidence. Verify the recognized text before relying on it.".takeIf { value.confidence < 55 })
@@ -140,6 +145,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
             kioskLines = emptyList()
             kioskReadAt = 0L
             clearKioskTarget()
+            guided?.clearReading()
             val token = generation.incrementAndGet()
             running = true
             requestedReading.set(request())
@@ -159,10 +165,26 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
                     if (generation.get() != token || host.isFinishing) return@runOnUiThread
                     running = false
                     host.stopCamera()
-                    displayReading(reading, selected.language)
+                    displayReading(reading, selected.language, fromCamera = true)
                 }
             }
         }
+    }
+
+    if (payment != null) {
+        guided = KioskWorkflowPanel(host, payment, capture = { startCamera(captureImmediately = true) },
+            cancelCapture = {
+                generation.incrementAndGet()
+                capture.set(false)
+                running = false
+                host.stopCamera()
+                kioskLines = emptyList()
+                kioskReadAt = 0L
+                clearKioskTarget()
+                host.clearResult()
+                extracted.text.clear()
+                confidence.text = "Capture a screen to read it."
+            }).also { root.addView(it.view, 0) }
     }
 
     root.addView(ui.button("Start camera", true) {
@@ -188,6 +210,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
         kioskLines = emptyList()
         kioskReadAt = 0L
         clearKioskTarget()
+        guided?.clearReading()
         generation.incrementAndGet()
         capture.set(false)
         running = false
@@ -205,7 +228,8 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
                     finally { image.recycle() }
                 }
                 host.runOnUiThread {
-                    if (generation.get() == token && !host.isFinishing && !host.isDestroyed) displayReading(reading, selected.language)
+                    if (generation.get() == token && !host.isFinishing && !host.isDestroyed)
+                        displayReading(reading, selected.language, fromCamera = false)
                 }
             }, "GuideImageOCR").start()
         }
@@ -260,6 +284,10 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
             kioskLines = emptyList()
             kioskReadAt = 0L
             result.text = ""
+            guided?.clearReading()
+            host.clearResult()
+            extracted.text.clear()
+            confidence.text = "Capture a screen to read it."
         }
     }
     if (!kiosk) {
@@ -344,7 +372,9 @@ private fun loadOcrImage(host: ToolActivity, uri: Uri): Bitmap {
     return rotated
 }
 
-private fun buildPaymentPanel(host: ToolActivity): LinearLayout {
+internal class KioskPaymentForm(val view: LinearLayout, val open: (PaymentReview?) -> Unit)
+
+private fun buildPaymentPanel(host: ToolActivity): KioskPaymentForm {
     val ui = host.ui
     val root = ui.card(ui.gold)
     root.addView(ui.label("Payment review", 23, ui.primary, true))
@@ -455,7 +485,16 @@ private fun buildPaymentPanel(host: ToolActivity): LinearLayout {
             .putExtra(ToolActivity.EXTRA_RETURN_TO_PAYMENT, true))
     })
     root.addView(ui.button("Get help from a trusted contact", false, host::openTrustedContact))
-    return root
+    return KioskPaymentForm(root) { proposal ->
+        if (proposal != null) {
+            address.setText(proposal.address)
+            name.setText(proposal.name)
+            amount.setText(proposal.amount)
+        }
+        address.requestFocus()
+        address.post { address.requestRectangleOnScreen(android.graphics.Rect(0, 0, address.width, address.height), true) }
+        host.status("Review the recipient name, UPI ID and amount, then choose practice or a verified payment handoff.")
+    }
 }
 
 internal fun textField(host: ToolActivity, label: String, multiline: Boolean = false) = EditText(host).apply {

@@ -17,6 +17,11 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
     private val store = VoiceTemplateStore(host)
     private val capture = OfflineSpeakerCapture(host)
     private val paymentOnly = host.intent.getBooleanExtra(ToolActivity.EXTRA_RETURN_TO_PAYMENT, false)
+    private val registrationTool = AdditionalTool.entries.firstOrNull {
+        it.name == host.intent.getStringExtra(ToolActivity.EXTRA_REGISTRATION_MATCH) &&
+            VoiceWorkflowCommands.registrationCommand(it) != null
+    }
+    private val requiredCommand = if (paymentOnly) "prepare payment" else registrationTool?.let(VoiceWorkflowCommands::registrationCommand)
     private val enrollment = mutableListOf<SpeakerSample>()
     private var enrolled = runCatching { store.hasTemplate() }.getOrDefault(false)
     private var purpose: Purpose? = null
@@ -60,7 +65,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         promptCard.addView(recordButton)
         promptCard.addView(cancelButton)
         ui.addBlock(view, promptCard)
-        if (!paymentOnly) {
+        if (requiredCommand == null) {
             val commands = ui.card()
             commands.addView(ui.label("Supported commands", 20, ui.primary, true))
             commands.addView(ui.label(VoiceWorkflowCommands.approvedCommands.joinToString("\n"), 18, ui.primary))
@@ -129,7 +134,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
             promptInstruction.text = "Read the complete phrase aloud at a steady pace."
         } else {
             promptTitle.text = "One-time voice challenge"
-            promptInstruction.text = if (paymentOnly) "Read the phrase, then say prepare payment in the same utterance."
+            promptInstruction.text = if (requiredCommand != null) "Read the phrase, then say $requiredCommand in the same utterance."
                 else "Read the phrase, then say one supported workflow command in the same utterance."
         }
         phrase.text = issued.phrase.replaceFirstChar { it.uppercase() }
@@ -142,7 +147,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         val issued = challenge ?: return
         val words = when (purpose) {
             Purpose.ENROLLMENT -> "Enrollment sample ${enrollment.size + 1}. Say these words. ${issued.phrase}."
-            Purpose.WORKFLOW -> if (paymentOnly) "Say these words. ${issued.phrase}. Then say prepare payment."
+            Purpose.WORKFLOW -> if (requiredCommand != null) "Say these words. ${issued.phrase}. Then say $requiredCommand."
                 else "Say these words. ${issued.phrase}. Then say your chosen workflow command."
             null -> return
         }
@@ -247,9 +252,9 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
 
     private fun acceptWorkflow(issued: IssuedVoiceChallenge, outcome: VoiceCaptureOutcome.Spoken) {
         val request = VoiceWorkflowCommands.parseRequest(issued, outcome.transcript)
-        if (request == null || paymentOnly && request.action != VoiceWorkflowAction.PreparePayment) {
+        if (request == null || requiredCommand != null && request.spokenCommand != requiredCommand) {
             outcome.sample.erase()
-            val message = if (paymentOnly) "Say the complete challenge followed by prepare payment."
+            val message = if (requiredCommand != null) "Say the complete challenge followed by $requiredCommand."
                 else "The challenge or workflow command did not match."
             rejectWorkflow(message)
             return
@@ -278,6 +283,10 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         host.result("Voice workflow matched. ${request.spokenCommand.replaceFirstChar { it.uppercase() }}.", speak = false)
         host.pulse(180L)
         when (val action = request.action) {
+            is VoiceWorkflowAction.FillRegistration -> {
+                if (action.tool == registrationTool) host.finishRegistrationVerification(action.tool)
+                else host.launchVerifiedWorkflow(action.tool, request.spokenCommand)
+            }
             is VoiceWorkflowAction.OpenTool -> host.launchVerifiedWorkflow(action.tool, request.spokenCommand)
             is VoiceWorkflowAction.StartMode -> host.launchVerifiedMode(action.mode)
             is VoiceWorkflowAction.Navigate -> host.performVerifiedNavigation(action.action)

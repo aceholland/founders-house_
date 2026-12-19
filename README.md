@@ -1,6 +1,6 @@
 # Guide Agent
 
-Guide Agent 0.7.0 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. A wheelchair user can report a rough path, and a blind user's Guide can warn them as they approach that segment. Users also have access to environmental sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
+Guide Agent 0.8.0 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
 
 The [checkpoint tracker](docs/checkpoints.md) maps each item in the supplied build document to its implementation, measurements and remaining field work. Follow the [airplane-mode demo](docs/demo_script.md) to reproduce the shared route and classroom examples.
 
@@ -23,12 +23,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 To build a smaller APK for a modern ARM64 Android phone, append `-PguideAgentAbi=arm64-v8a` to the build command. The default multi-ABI debug APK targets ARM64, ARMv7 and 32-bit x86, the three architectures supplied by the pinned MediaPipe Tasks native libraries. An emulator needs one of these supported architectures. The development-machine script prints the output location and will keep the APK on the build drive if the project drive has insufficient space.
 
-Both 0.7.0 demo APKs passed signature verification and have no Android network permission. These are the checksums of the archived debug-signed packages. Rebuilding with a different debug key produces a different APK checksum.
+Both 0.8.0 demo APKs passed signature verification and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
 
 | APK | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `guide-agent-0.7.0-arm64.apk` | 219,058,457 | `a9fd463dd8ef5940be54343271862e4cae760286dab2dce907d162a5e61336ec` |
-| `guide-agent-0.7.0-universal.apk` | 332,263,843 | `0e9254d5e69e72401acc699c15c7c392c822f9aee531243b6ba8a129852b3e12` |
+| `guide-agent-0.8.0-arm64.apk` | 212,356,554 | `c53f57c56bc1cb1878755d6f8a99d5fb75cc8725be96e2db8390c8c29f26408d` |
+| `guide-agent-0.8.0-universal.apk` | 332,330,581 | `0a6f5605134a360e37a4194c9a3f2e0e5b9b8cf584cd0a697dd94c0eab7cd046` |
 
 Build-time dependencies require connectivity initially. Gradle verifies 64 model, language, configuration, reference, lesson and map assets by SHA-256. These include 30 authentic ISL videos and Curbcut's released surface model. The merged APK omits Android network permissions and MediaPipe's optional remote diagnostic transport components. Vosk unpacks its bundled model archives into private storage during first use.
 
@@ -39,6 +39,8 @@ With a supported, unlocked Android test device connected and dependencies alread
 ```powershell
 .\gradlew.bat :app:connectedDebugAndroidTest --offline
 ```
+
+To include the cross-app autofill test, use a dedicated emulator. Install Guide Agent, select it as the preferred autofill service in Android Settings and append `-Pandroid.testInstrumentationRunnerArguments.runProviderAutofill=true` to the test command. Restore the previous autofill service afterward. The external practice form ships in the test APK.
 
 See the [airplane-mode demo script](docs/demo_script.md) and [ARCore supported devices](https://developers.google.com/ar/devices).
 
@@ -102,8 +104,18 @@ The wheelchair surface tool runs the MIT-licensed Curbcut model on two-second ac
 | Accessible stories | Six original English/Hindi stories across two reading levels with word and caption stepping, optional narration, matching sign media and local text import. The reading-level flow adapts the starred Ajay Gujja Kahani project. |
 | Routing and accessibility reports | Local pedestrian map import, bundled Bengaluru map, mobility constraints and foreground GPS. Motion and camera suggestions, reviewed report exchange, expiry, advance Guide advisories and exportable corroborated hazard counts. |
 | Braille | Basic English uncontracted and Hindi/Bharati six-dot tactile reading from deliberate touch. Optional FeedbackEngine adapter prepares the current/recent alert for reading. |
-| Kiosk and payment | OCR label positioning with exact/phrase matching, confidence and ambiguity checks. Spoken/typed payment review, practice with fictional details, explicit protected payment-app handoff. |
+| Kiosk | Choose hospital check-in, client registration or payment. Scan the screen, hear or read where a unique label appears, and scan the next screen after operating the kiosk. |
+| Hospital and client forms | One-question-at-a-time voice interview or typed input, editable review, optional local text export and time-limited Android Autofill into a selected provider app. |
+| Payment | Enter or dictate details, or import an explicitly labelled payee, UPI ID and INR amount from a fresh live kiosk scan after confirmation. Review, practise locally or authorize a payment-app handoff. |
 | Phone workflows and contact | Enrolled-speaker matching and fresh challenges, approved phone/tool actions, one-shot reading of selected system-app screen labels, configurable gesture actions and a trusted-contact call/message draft. |
+
+## Registration, kiosks and payments
+
+Ask for **hospital registration** or **client registration**, then select **Start voice interview** or type answers. Guide asks for the organization and name, then an optional department or service, callback number and email. Voice users can say “skip” for an optional answer or “pause” to switch to typing. Guide stops at an editable review. The draft stays in memory until closed or the process ends. **Save reviewed copy** writes plain text to the location you choose. A saved copy remains there until you delete it.
+
+For an installed provider app, choose **Fill a provider app**, enable Guide Agent as Android’s autofill service, and complete the prompted English voice challenge and form-specific command. Select the provider by name and package, open its registration screen, focus a compatible contact field, and select the Guide Agent suggestion. Guide releases the reviewed name and any provided phone and email once, within two minutes of the voice match. The user reviews the provider's form and submits there. Android allows one preferred autofill service at a time. You can restore your previous selection in Settings. On Android 8–11, Android may offer already filled values again in the same form session. [Android Autofill services](https://developer.android.com/identity/autofill/autofill-services)
+
+At a physical kiosk, scan the screen from the kiosk reader. Guide can locate a visible label such as “Patient registration” and report its position. The person at the kiosk operates the indicated control. For a payment, a fresh live scan can offer the displayed details for review. Guide requires unambiguous labelled values and lets the user correct them before a handoff. Payment practice works in airplane mode. The chosen UPI app handles the actual transfer and bank authorization. [Android UPI handoff](https://developers.google.com/pay/india/api/android/in-app-payments)
 
 ## Verified voice workflows
 
@@ -123,7 +135,8 @@ Camera and microphone sessions are explicit and offline. Guide and Sound pause o
 
 ## Verification and known limitations
 
-- Version 0.7 passed **189 JVM tests across 48 classes and seven Android integration tests**. The Android 14 emulator had airplane mode enabled and Wi-Fi off. Lint reported zero errors and 94 warnings, mostly English strings set in code. All 64 pinned assets matched their checksums inside the APK.
+- Version 0.8 passed **204 JVM tests across 51 classes and 11 Android integration tests**. The Android 14 emulator had airplane mode enabled and Wi-Fi off. Lint reported zero errors and 96 warnings. Both APKs contained all 64 pinned assets with matching checksums.
+- New Android tests read a generated hospital kiosk sign with Tesseract and located “Patient registration” at middle right, opened the form, exercised draft editing and local export, and checked a revised payment practice amount. A separate test armed a synthetic contact handoff, selected Guide Agent’s suggestion through Android’s autofill UI and checked all three values in a separate practice app. Real speaker verification and provider acceptance still need field tests.
 - The Android checks exercised Curbcut inference on eight reference windows, corroboration across isolated stores, advance hazard warnings, closure handling, classroom sign playback, the map screen, scene database migration/indexing/deletion, and switching between language and vision inference. On the Bengaluru map, 300 directed reachability comparisons agreed with an independent flood fill. Another 300 ran on synthetic geometry. These tests use model inputs and map data. Wheelchair trips and phone sensor timing require separate field trials.
 - An Android 14 emulator in airplane mode with Wi-Fi off installed version 0.6.0 over 0.5.0. It retained the vision profile and previous 75% sensitivity setting. The ARM64 package ran through the emulator's ARM64 translation layer. The camera-only Guide loaded EfficientDet and the LiteRT depth runtime, continued detector processing during a slow depth warm-up, and the depth model eventually returned a usable finite prediction. The translated detector displayed processing above 500 ms and the slow depth result missed the frame deadline. MediaPipe's remote backend was unregistered, the merged packages contained no Android network permission, and the final test started no diagnostic upload job. This emulator uses ARM64 translation; physical phone performance remains unmeasured.
 - An OSM-format fictional map containing two nodes and a 1.8 m wide path imported successfully. The wheelchair profile planned its 55.6 m segment, started foreground GPS with camera Guide, and displayed the mapped segment from injected emulator coordinates. The alert-to-Braille shortcut opened 94 cells and released the live route and camera session. Real GNSS and physical terrain tests remain pending.
@@ -140,6 +153,7 @@ Camera and microphone sessions are explicit and offline. Guide and Sound pause o
 - Curbcut predicts smooth, rough or bump on upstream training data. Mounted wheelchair accuracy, kerb/closure inference from motion, a 100-phrase signer-approved clip bank, and handwriting error on a representative 100-line dataset remain unmeasured or unbuilt. The app does not steer or brake a wheelchair. The research alternatives Gemma 3n and IndicConformer have no verified deployment in this version.
 - Basic tactile Braille requires an actual vibrator and deliberate use. Contracted Braille, wider Bharati language coverage and refreshable display integration are future work. Deafblind user studies are outstanding.
 - Voice enrollment, speaker/liveness performance, successful real-user challenges, third-party app interoperability and payment security require physical and security testing. Protected actions use a finite command list. Android, external app and payment authentication remain in place. Calls, messages and payments require an external app and available connectivity.
+- Registration handoff requires a compatible native Android form with a unique full-name field and recognized autofill hints. Browser forms, embedded web pages, credentials, payment fields and submission are outside its scope. Live hospital and client systems, physical kiosk screens, bank transactions and an end-to-end spoken interview with a real user remain untested. The interview currently asks questions in English. A working local TTS voice and on-device recognition service are required for continuous voice input.
 - The app is supplemental assistance. A safe live demo requires a stationary indoor test, an appropriate mobility aid and a spotter, followed by supervised device and user evaluation.
 
 ## Repository layout and provenance

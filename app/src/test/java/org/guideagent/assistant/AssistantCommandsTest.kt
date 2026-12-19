@@ -40,6 +40,15 @@ class AssistantCommandsTest {
         assertEquals(AssistantCommand.Decline, AssistantCommands.parse("no"))
     }
 
+    @Test fun administrativeRequestsOpenTheMatchingWorkflow() {
+        for (command in listOf("Register a patient", "Hospital check-in", "Please fill out a hospital form")) {
+            assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.HOSPITAL_REGISTRATION), AssistantCommands.parse(command))
+        }
+        assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.CLIENT_REGISTRATION), AssistantCommands.parse("Register a new client"))
+        assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.KIOSK), AssistantCommands.parse("Make a payment"))
+        assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Don't register a client"))
+    }
+
     @Test fun expandedToolsRouteFromExplicitRequestsWithoutStartingSensorsImplicitly() {
         AdditionalTool.entries.forEach { tool ->
             assertEquals(AssistantCommand.OpenAdditional(tool), AssistantCommands.parse(tool.request))

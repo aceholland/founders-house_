@@ -12,11 +12,11 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import org.guideagent.R
 import org.guideagent.assistant.AssistantLanguage
 import org.guideagent.core.AssistancePersonalization
 import org.guideagent.core.AssistanceNeed
 import org.guideagent.core.AssistantInput
-import org.guideagent.core.Mode
 import org.guideagent.core.Profile
 
 /** Bounded, in-memory assistant conversation with a persistent accessible composer. */
@@ -25,18 +25,25 @@ internal class AssistantPanel(
     private val ui: GuideUi,
     private val onSend: (String) -> Unit,
     onVoice: () -> Unit,
+    pinComposer: Boolean,
     onPersonalize: () -> Unit
 ) {
     val view = ui.column()
     private val scroll = ScrollView(context).apply { isFillViewport = true }
     private val content = ui.column()
-    private val summary = ui.label("", 17, ui.secondary)
-    private val recommendationsHeading = ui.label("Recommended requests", 20, ui.primary, true)
+    private val summary = ui.label("", 17, ui.secondary).apply {
+        setPadding(0, ui.dp(2), 0, ui.dp(2))
+    }
+    private val recommendationsHeading = ui.label("Recommended requests", 22, ui.primary, true).apply {
+        setPadding(0, ui.dp(2), 0, ui.dp(2))
+    }
     private val recommendations = ui.column()
     private val messages = ui.column()
     private val busy = ui.label("", 16, ui.secondary).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = View.GONE
+        background = ui.surface(ui.neutral, radius = 16)
+        setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
     }
     private val composer = ui.column()
     private val input = EditText(context).apply {
@@ -50,10 +57,12 @@ internal class AssistantPanel(
         imeOptions = EditorInfo.IME_ACTION_SEND
         filters = arrayOf(InputFilter.LengthFilter(240))
         setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
-        background = ui.surface(ui.panel, ui.border)
+        background = ui.surface(ui.neutral, ui.border, radius = 18)
     }
     private val sendButton = ui.button("Send", true, ::sendTypedRequest).apply {
         gravity = Gravity.CENTER
+        textSize = 16f
+        setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
         contentDescription = "Send assistant request"
     }
     private val textRow = LinearLayout(context).apply {
@@ -62,25 +71,44 @@ internal class AssistantPanel(
         addView(sendButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
     }
-    private val voiceButton = ui.button("Speak a request", false, onVoice)
-    private val voiceNote = ui.label("", 15, ui.secondary)
+    private val voiceButton = ui.button("Speak a request", false, onVoice).apply {
+        gravity = Gravity.CENTER
+    }
+    private val voiceNote = ui.label("", 15, ui.secondary).apply {
+        setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2))
+    }
     private var lastNeeds: Set<AssistanceNeed>? = null
     private var lastLanguage: String? = null
     private var lastInput: AssistantInput? = null
     private var activeAction: Button? = null
+    private var listening = false
 
     init {
-        content.addView(ui.label("How can I help?", 26, ui.primary, true))
-        content.addView(summary)
-        content.addView(ui.button("Personalize assistance", false, onPersonalize))
+        val hero = ui.heroCard().apply {
+            setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12))
+            addView(ui.label("How can I help?", 32, ui.primary, true).apply {
+                setPadding(0, ui.dp(2), 0, ui.dp(2))
+            })
+            addView(summary)
+            addView(ui.button("Personalize assistance", true, onPersonalize).apply {
+                textSize = 16f
+                minHeight = ui.dp(48)
+                minimumHeight = ui.dp(48)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(4) }
+            })
+        }
+        ui.addBlock(content, hero, gap = 4)
         content.addView(recommendationsHeading)
         content.addView(recommendations)
         content.addView(messages)
-        content.addView(busy)
+        ui.addBlock(content, busy, gap = 5)
+        composer.background = ui.surface(ui.panel, ui.divider, radius = 24)
+        composer.setPadding(ui.dp(9), ui.dp(5), ui.dp(9), ui.dp(5))
+        if (!pinComposer) ui.addBlock(content, composer, gap = 6)
         scroll.addView(content)
         view.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        composer.setPadding(0, ui.dp(4), 0, 0)
-        view.addView(composer, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (pinComposer) view.addView(composer, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendTypedRequest(); true } else false
         }
@@ -91,19 +119,20 @@ internal class AssistantPanel(
             lastNeeds = profile.assistanceNeeds.toSet()
             lastLanguage = profile.language
             summary.text = AssistancePersonalization.summary(profile)
-            recommendationsHeading.text = if (profile.assistanceNeeds.isEmpty()) "Try a request" else "Recommended for your needs"
+            recommendationsHeading.text = if (profile.assistanceNeeds.isEmpty()) "Explore your tools" else "Recommended for your needs"
             recommendations.removeAllViews()
             AssistancePersonalization.recommendedModes(profile).forEach { mode ->
                 val prompt = AssistantLanguage.prompt(profile, mode)
-                recommendations.addView(ui.button(prompt, true) { onSend(prompt) })
+                recommendations.addView(ui.toolButton(mode, prompt, ui.modeDetail(mode)) { onSend(prompt) })
             }
         }
         if (profile.assistantInput != lastInput) {
             lastInput = profile.assistantInput
             composer.removeAllViews()
             val voiceFirst = profile.assistantInput == AssistantInput.VOICE_FIRST
-            ui.styleButton(voiceButton, voiceFirst)
+            styleVoiceButton()
             ui.styleButton(sendButton, !voiceFirst)
+            ui.setButtonIcon(sendButton, R.drawable.ic_send, if (voiceFirst) ui.primary else ui.panel, 20)
             if (voiceFirst) {
                 composer.addView(voiceButton)
                 composer.addView(textRow)
@@ -116,9 +145,21 @@ internal class AssistantPanel(
     }
 
     fun updateVoice(active: Boolean, note: String) {
+        listening = active
         voiceButton.text = if (active) "Cancel voice request" else "Speak a request"
+        styleVoiceButton()
         voiceNote.text = note
         voiceNote.visibility = if (note.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private fun styleVoiceButton() {
+        when {
+            listening -> ui.styleButton(voiceButton, true)
+            lastInput == AssistantInput.VOICE_FIRST -> ui.styleRoseButton(voiceButton)
+            else -> ui.styleButton(voiceButton, false)
+        }
+        ui.setButtonIcon(voiceButton, if (listening) R.drawable.ic_stop else R.drawable.ic_mic,
+            if (listening) ui.panel else ui.primary)
     }
 
     fun setBusy(interpreting: Boolean) {
@@ -159,16 +200,17 @@ internal class AssistantPanel(
 
     private fun appendMessage(sender: String, message: String, fromUser: Boolean): LinearLayout {
         val bubble = ui.column().apply {
-            background = ui.surface(if (fromUser) ui.panel else ui.background, ui.border)
-            setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
-            addView(ui.label(sender, 15, ui.accent))
+            background = ui.surface(if (fromUser) ui.roseLight else ui.panel, ui.divider, radius = 20)
+            setPadding(ui.dp(15), ui.dp(10), ui.dp(15), ui.dp(10))
+            addView(ui.label(sender, 15, if (fromUser) ui.primary else ui.accent))
             addView(ui.label(message, 19, ui.primary).apply {
                 if (!fromUser) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             })
         }
         if (messages.childCount >= 16) messages.removeViewAt(0)
         messages.addView(bubble, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = ui.dp(8)
+            topMargin = ui.dp(9)
+            if (fromUser) marginStart = ui.dp(22) else marginEnd = ui.dp(22)
         })
         scrollToLatest()
         return bubble

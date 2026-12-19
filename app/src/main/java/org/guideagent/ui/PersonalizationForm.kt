@@ -17,25 +17,30 @@ internal class PersonalizationForm(
 ) {
     val view = ui.column()
     private val choices = AssistanceNeed.entries.associateWith { need ->
-        ui.checkBox(when (need) {
-            AssistanceNeed.VISION -> "Vision assistance — obstacles, direction and distance"
-            AssistanceNeed.HEARING -> "Hearing assistance — sirens, horns and other sounds"
-            AssistanceNeed.MOBILITY -> "Hands-free assistance — head pointer and facial gestures"
+        ui.needCheckBox(need.mode, need.title, when (need) {
+            AssistanceNeed.VISION -> "Obstacles, direction and distance"
+            AssistanceNeed.HEARING -> "Sirens, horns and other sounds"
+            AssistanceNeed.MOBILITY -> "Head pointer and facial gestures"
         }, need in initial.assistanceNeeds)
     }
     private val suggested = ui.checkBox("Apply recommended feedback and interaction preferences", suggestDefaults)
     private val preview = ui.label("", 17, ui.accent)
 
     init {
-        view.addView(ui.label("What kind of help would you like?", 24, ui.primary, true))
+        view.addView(ui.label("Choose your assistance", 24, ui.primary, true))
         view.addView(ui.label("Choose any combination. You can access every tool and change your choices later.", 18, ui.secondary))
-        choices.values.forEach { choice ->
+        choices.forEach { (need, choice) ->
             view.addView(choice)
-            choice.setOnCheckedChangeListener { _, _ -> updatePreview() }
+            choice.setOnCheckedChangeListener { _, _ ->
+                ui.styleNeed(choice, need.mode)
+                updatePreview()
+            }
         }
         view.addView(suggested)
         suggested.setOnCheckedChangeListener { _, _ -> updatePreview() }
-        view.addView(preview)
+        val previewCard = ui.card(ui.roseLight, ui.divider, padding = 14)
+        previewCard.addView(preview)
+        ui.addBlock(view, previewCard)
         updatePreview()
     }
 

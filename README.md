@@ -45,6 +45,12 @@ Examples of requests include “Check obstacles ahead”, “Listen for vehicle 
 
 The assistant speaks through the original feedback adapter when no sensor alert is active, and urgent alerts interrupt assistant speech. The conversation stays in a bounded in-memory session. Personalization choices are saved only in local preferences. Voice recording is started by an explicit request. In Sound mode a voice request temporarily pauses sound monitoring while the microphone is occupied, then resumes it; text and suggested actions allow uninterrupted monitoring.
 
+## Interface
+
+Version 0.3.0 uses a warm ivory canvas, dark ink typography, rose interaction accents and rounded cards. Guide, Sound and Control have yellow, blue and sage-green cards respectively. The two labeled navigation buttons provide direct access to the assistant and Modes & settings. Warning and danger alerts use explicit priority labels with deep amber and red text while the stop action stays visible. Personalization uses the same color and layout system.
+
+The theme uses native Android controls, scalable text, descriptive icons and labels, and touch targets at least 48 dp high. At enlarged system text sizes or on shorter screens, the assistant's request composer scrolls with its content to preserve space for the live alert. The palette lives in `app/src/main/res/values/colors.xml`.
+
 ## Demo modules
 
 | Mode | On-device implementation |
@@ -81,6 +87,7 @@ The event and output interfaces are extension points for future modules and feed
 
 - The debug APK builds and verifies, and all 28 unit tests pass. Android Lint reports zero errors and seven warnings for pinned dependencies, target SDK and portrait orientation. The signed APK's permissions were checked for the absence of INTERNET.
 - This revision's live UI smoke test is pending. The official Android emulator system image download failed due to a connection error, and no ADB-connected phone was available.
+- Calculated text contrast for the new palette is 14.79:1 for ink on ivory, at least 5.20:1 for secondary text on the main pastel action cards, 7.51:1 for amber warning text and 7.10:1 for red danger text. Phone rendering, TalkBack navigation and enlarged-text layouts still need live testing.
 - The APK's minSdk is 26 and four model binaries are included. The build verifies all model hashes. The unit test suite covers priority preemption, highest-risk selection, sound confirmation/expiry, guide risk and shield decisions, gesture hold/release, exclusive mode routing, personalized defaults, command interpretation and confirmation thresholds.
 - Physical-device installation, actual sensor inference, TalkBack navigation, vibration confirmation, collision/drop-off performance, 10+ processed FPS and the 500 ms end-to-end guide target require the live device checks in the demo script. No measured accuracy or latency result is claimed.
 - ARCore requires a supported depth device and installed services. Metric depth and floor tracking can fail on dark, reflective, low-texture, moving or stationary scenes. EfficientDet has a limited object vocabulary. Narrow hazards, poles, steps and drop-offs can be missed. The floor heuristic assumes an upright phone around waist height. Guide Agent is assistance and cannot validate a safe path.

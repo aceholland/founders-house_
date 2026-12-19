@@ -3,6 +3,6 @@
     <string name="stop_control">Stop control</string>
     <string name="active_mode_label">%1$s (active)</string>
     <string name="slider_value">%1$s — %2$s</string>
-    <string name="personalization_preview">Your setup: %1$s\n%2$s. Text requests work offline. Voice uses an installed on-device speech recognizer.</string>
+    <string name="personalization_preview">Your setup: %1$s\n%2$s. Text works offline. Voice needs an installed on-device speech recognizer.</string>
 </resources>
 

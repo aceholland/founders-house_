@@ -14,11 +14,13 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -101,13 +103,20 @@ class MainActivity : Activity() {
 
     private fun showIntroduction() {
         val content = base().apply {
-            addView(ui.label("Guide Agent", 36, ui.primary, true))
-            addView(ui.label("Your offline assistant", 19, ui.accent, true))
-            addView(ui.label("Guide Agent helps you notice obstacles, environmental sounds and control your phone using facial gestures.", 21, ui.primary))
-            addView(ui.label("Important safety information", 24, ui.danger, true))
-            addView(ui.label("Guide Agent is an experimental assistance tool that complements your cane or guide dog. Keep using your mobility aid and trusted safety practices. Obstacle and drop-off detection can miss hazards. Do not rely on this demo for road crossing, stairs or independent navigation.", 20, ui.primary))
-            addView(ui.label("Camera and microphone data are processed in memory on your phone. The guide uses the rear camera only while Guide mode is selected. Hands-free control uses the front camera while explicitly active. Use the microphone by choosing Sound or speaking a request. You can stop any mode at any time.", 19, ui.secondary))
-            addView(ui.label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, ui.secondary))
+            ui.addBlock(this, ui.heroCard().apply {
+                addView(ui.label("Guide Agent", 36, ui.primary, true))
+                addView(ui.label("Your offline assistant", 20, ui.accent, true))
+                addView(ui.label("Guide Agent helps you notice obstacles, environmental sounds and control your phone using facial gestures.", 20, ui.primary))
+            })
+            ui.addBlock(this, ui.card(ui.warningFill, ui.warning).apply {
+                addView(ui.label("Important safety information", 23, ui.warning, true))
+                addView(ui.label("Guide Agent is an experimental assistance tool that complements your cane or guide dog. Keep using your mobility aid and trusted safety practices. Obstacle and drop-off detection can miss hazards. Do not rely on this demo for road crossing, stairs or independent navigation.", 20, ui.primary))
+            })
+            ui.addBlock(this, ui.card().apply {
+                addView(ui.label("Your privacy", 23, ui.primary, true))
+                addView(ui.label("Camera and microphone data are processed in memory on your phone. The guide uses the rear camera only while Guide mode is selected. Hands-free control uses the front camera while explicitly active. Use the microphone by choosing Sound or speaking a request. You can stop any mode at any time.", 19, ui.secondary))
+                addView(ui.label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, ui.secondary))
+            })
             addView(ui.button("I understand — continue", true) {
                 runtime.store.introductionAccepted = true
                 showPersonalizationSetup()
@@ -119,8 +128,10 @@ class MainActivity : Activity() {
     private fun showPersonalizationSetup() {
         val form = PersonalizationForm(this, ui, runtime.profile, !runtime.store.hasSavedProfile)
         val content = base().apply {
-            addView(ui.label("Make Guide Agent yours", 32, ui.primary, true))
-            addView(ui.label("Choose the assistance that fits your needs. Your preferences are saved on this phone.", 19, ui.secondary))
+            ui.addBlock(this, ui.heroCard().apply {
+                addView(ui.label("Make Guide Agent yours", 32, ui.primary, true))
+                addView(ui.label("Your preferences are saved on this phone.", 18, ui.secondary))
+            }, gap = 6)
             addView(form.view)
             addView(ui.button("Save my preferences", true) {
                 runtime.updateProfile(form.selectedProfile())
@@ -136,28 +147,54 @@ class MainActivity : Activity() {
     }
 
     private fun showHome() {
+        val compactLayout = resources.configuration.fontScale >= 1.3f ||
+            resources.configuration.screenHeightDp in 1..599
         val root = ui.column().apply {
             setBackgroundColor(ui.background)
             setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10))
         }
-        root.addView(ui.label("Guide Agent", 28, ui.primary, true))
-        root.addView(ui.label("OFFLINE · PERSONAL ASSISTANT", 14, ui.accent))
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (compactLayout) View.GONE else View.VISIBLE
+            val logo = ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_guide_agent)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            addView(logo, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply {
+                marginEnd = ui.dp(8)
+            })
+            addView(ui.label("Guide Agent", 26, ui.primary, true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(ui.badge("Offline", ui.green), LinearLayout.LayoutParams(-2, -2).apply {
+                marginStart = ui.dp(6)
+            })
+        }
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
 
         alertPanel = ui.column().apply {
-            setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(10))
-            background = ui.surface(ui.panel, ui.border)
+            setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
+            background = ui.surface(ui.panel, ui.divider, radius = 22)
         }
-        modeText = ui.label("MODE: PAUSED", 15, ui.accent, true)
-        val stopButton = ui.button("Stop", false) { stopActiveMode(false) }.apply {
+        modeText = ui.badge("Mode: paused", ui.neutral)
+        val stopButton = ui.button("Stop", true) { stopActiveMode(false) }.apply {
             contentDescription = "Stop active mode"
             gravity = Gravity.CENTER
+            textSize = 16f
+            minHeight = ui.dp(48)
+            minimumHeight = ui.dp(48)
+            setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6))
+            ui.setButtonIcon(this, R.drawable.ic_stop, ui.panel, 18)
         }
         val statusHeader = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(modeText, LinearLayout.LayoutParams(0, -2, 1f))
+            val modeChip = FrameLayout(this@MainActivity).apply {
+                addView(modeText, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+            }
+            addView(modeChip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = ui.dp(8)
+            })
             addView(stopButton, LinearLayout.LayoutParams(-2, -2))
         }
-        alert = ui.label("Ready", 28, ui.primary, true).apply {
+        alert = ui.label("Ready", 26, ui.primary, true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         sensorText = ui.label("Select a mode or ask Guide Agent.", 16, ui.secondary)
@@ -169,13 +206,15 @@ class MainActivity : Activity() {
             bottomMargin = ui.dp(6)
         })
 
-        assistantTab = ui.button("Assistant", true) { showPage(true) }.apply { gravity = Gravity.CENTER }
-        settingsTab = ui.button("Modes & settings", false) { showPage(false) }.apply { gravity = Gravity.CENTER }
+        assistantTab = ui.navigationButton("Assistant", R.drawable.ic_assistant_tab, true) { showPage(true) }
+        settingsTab = ui.navigationButton("Modes & settings", R.drawable.ic_settings_tab, false) { showPage(false) }
         val tabs = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = ui.surface(ui.nav, radius = 26)
+            setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6))
             addView(assistantTab, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(3) })
             addView(settingsTab, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(3) })
         }
-        root.addView(tabs, LinearLayout.LayoutParams(-1, -2))
 
         val surfaceContainer = FrameLayout(this)
         sound = SoundModule(this, runtime, ::showSensorStatus) { screenModeEnded(Mode.SOUND) }
@@ -186,7 +225,7 @@ class MainActivity : Activity() {
         voiceInput = OfflineVoiceInput(this)
         voiceAvailable = voiceInput.isAvailable()
 
-        assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap) {
+        assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, !compactLayout) {
             editPersonalization(true)
         }
         val pages = FrameLayout(this)
@@ -197,8 +236,19 @@ class MainActivity : Activity() {
         pages.addView(assistantPanel.view, FrameLayout.LayoutParams(-1, -1))
         pages.addView(settingsPage, FrameLayout.LayoutParams(-1, -1))
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = ui.dp(8)
+        })
         root.addView(surfaceContainer, 1, 1)
 
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener { _, insets ->
+                val chromeVisibility = if (insets.isVisible(WindowInsets.Type.ime())) View.GONE else View.VISIBLE
+                header.visibility = if (compactLayout) View.GONE else chromeVisibility
+                tabs.visibility = chromeVisibility
+                insets
+            }
+        }
         setContentView(root)
         assistantPanel.updateProfile(runtime.profile)
         runtime.text.listener = { event ->
@@ -225,39 +275,48 @@ class MainActivity : Activity() {
 
     private fun buildSettings(): LinearLayout {
         val controls = ui.column()
-        controls.addView(ui.label("Modes", 24, ui.primary, true))
-        addMode(controls, Mode.GUIDE, "Guide — obstacles and distance")
-        addMode(controls, Mode.SOUND, "Sound — environmental alerts")
-        addMode(controls, Mode.CONTROL, "Control — head and face gestures")
+        controls.addView(ui.label("Your tools", 26, ui.primary, true))
+        addMode(controls, Mode.GUIDE)
+        addMode(controls, Mode.SOUND)
+        addMode(controls, Mode.CONTROL)
         controls.addView(ui.button("Stop active mode", false) { stopActiveMode(false) })
-        controls.addView(ui.button("Enable hands-free accessibility service", false, ::openAccessibilitySettings))
-        controls.addView(ui.button("Recenter head pointer", false) {
-            if (runtime.controlActive) ControlService.instance?.recenter()
-            else showSensorStatus("Start Control mode first.")
+        ui.addBlock(controls, ui.card(ui.green, ui.divider).apply {
+            addView(ui.label("Hands-free setup", 21, ui.primary, true))
+            addView(ui.button("Enable hands-free accessibility service", false, ::openAccessibilitySettings))
+            addView(ui.button("Recenter head pointer", false) {
+                if (runtime.controlActive) ControlService.instance?.recenter()
+                else showSensorStatus("Start Control mode first.")
+            })
         })
 
-        controls.addView(ui.label("Settings", 24, ui.primary, true))
-        controls.addView(ui.label("Your assistance profile", 18, ui.secondary, true))
-        profileSummary = ui.label(AssistancePersonalization.summary(runtime.profile), 19, ui.primary)
-        controls.addView(profileSummary)
-        controls.addView(ui.button("Change assistance needs", false) { editPersonalization(false) })
-        controls.addView(ui.label("Preferred interaction", 18, ui.secondary, true))
-        inputSpinner = addSpinner(controls, "Preferred interaction", listOf("Voice first", "Text first"),
-            AssistantInput.entries.indexOf(runtime.profile.assistantInput)) { index ->
-            if (!profileUpdate) save(runtime.profile.copy(assistantInput = AssistantInput.entries[index]))
-        }
-        controls.addView(ui.label("Alert language", 18, ui.secondary, true))
-        addSpinner(controls, "Alert language", listOf("English (India)", "English (US)", "Hindi"),
-            listOf("en-IN", "en-US", "hi-IN").indexOf(runtime.profile.language).coerceAtLeast(0)) { index ->
-            save(runtime.profile.copy(language = listOf("en-IN", "en-US", "hi-IN")[index]))
-        }
-        controls.addView(ui.label("Feedback channels", 18, ui.secondary, true))
+        controls.addView(ui.label("Your preferences", 26, ui.primary, true))
+        ui.addBlock(controls, ui.card(ui.roseLight).apply {
+            addView(ui.label("Your assistance profile", 21, ui.primary, true))
+            profileSummary = ui.label(AssistancePersonalization.summary(runtime.profile), 19, ui.primary)
+            addView(profileSummary)
+            addView(ui.button("Change assistance needs", true) { editPersonalization(false) })
+        }, gap = 4)
+        ui.addBlock(controls, ui.card().apply {
+            addView(ui.label("Preferred interaction", 20, ui.primary, true))
+            inputSpinner = addSpinner(this, "Preferred interaction", listOf("Voice first", "Text first"),
+                AssistantInput.entries.indexOf(runtime.profile.assistantInput)) { index ->
+                if (!profileUpdate) save(runtime.profile.copy(assistantInput = AssistantInput.entries[index]))
+            }
+            addView(ui.label("Alert language", 20, ui.primary, true))
+            addSpinner(this, "Alert language", listOf("English (India)", "English (US)", "Hindi"),
+                listOf("en-IN", "en-US", "hi-IN").indexOf(runtime.profile.language).coerceAtLeast(0)) { index ->
+                save(runtime.profile.copy(language = listOf("en-IN", "en-US", "hi-IN")[index]))
+            }
+        })
+
+        val feedbackCard = ui.card()
+        feedbackCard.addView(ui.label("Feedback channels", 21, ui.primary, true))
         speechCheck = ui.checkBox("Speech (offline installed voice)", runtime.profile.speech)
         vibrationCheck = ui.checkBox("Vibration", runtime.profile.vibration)
         largeTextCheck = ui.checkBox("Large on-screen alert", runtime.profile.largeText)
-        controls.addView(speechCheck)
-        controls.addView(vibrationCheck)
-        controls.addView(largeTextCheck)
+        feedbackCard.addView(speechCheck)
+        feedbackCard.addView(vibrationCheck)
+        feedbackCard.addView(largeTextCheck)
         val channelListener = android.widget.CompoundButton.OnCheckedChangeListener { button, _ ->
             if (!profileUpdate) {
                 if (!speechCheck.isChecked && !vibrationCheck.isChecked && !largeTextCheck.isChecked) {
@@ -274,27 +333,35 @@ class MainActivity : Activity() {
         speechCheck.setOnCheckedChangeListener(channelListener)
         vibrationCheck.setOnCheckedChangeListener(channelListener)
         largeTextCheck.setOnCheckedChangeListener(channelListener)
-        controls.addView(ui.label("Install your preferred offline Android text-to-speech voice before the demo. Large text and vibration remain available when speech is unavailable.", 16, ui.secondary))
-        sensitivitySlider = addSlider(controls, "Guide and sound sensitivity", 100,
+        feedbackCard.addView(ui.label("Install your preferred offline Android text-to-speech voice before the demo. Large text and vibration remain available when speech is unavailable.", 16, ui.secondary))
+        ui.addBlock(controls, feedbackCard)
+        val sensitivityCard = ui.card()
+        sensitivitySlider = addSlider(sensitivityCard, "Guide and sound sensitivity", 100,
             (runtime.profile.sensitivity * 100).roundToInt(), { "$it%" }) {
             save(runtime.profile.copy(sensitivity = it / 100f))
         }
-        addSlider(controls, "Gesture size", 70, (runtime.profile.gestureSize * 100).toInt() - 15,
-            { "${it + 15}%" }) { save(runtime.profile.copy(gestureSize = (it + 15) / 100f)) }
-        addSlider(controls, "Gesture hold time", 13, (runtime.profile.holdMs - 200) / 100,
-            { "${200 + it * 100} ms" }) { save(runtime.profile.copy(holdMs = 200 + it * 100)) }
-        val actions = GestureAction.entries
-        val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None")
-        controls.addView(ui.label("Smile action", 18, ui.secondary, true))
-        addSpinner(controls, "Smile action", actionLabels, actions.indexOf(runtime.profile.smile)) {
-            save(runtime.profile.copy(smile = actions[it]))
-        }
-        controls.addView(ui.label("Head-turn action", 18, ui.secondary, true))
-        addSpinner(controls, "Head-turn action", actionLabels, actions.indexOf(runtime.profile.headTurn)) {
-            save(runtime.profile.copy(headTurn = actions[it]))
-        }
-        controls.addView(ui.label("Hold your face neutral during calibration, move your head to position the cursor, then hold the selected gesture. Release before performing it again.", 17, ui.secondary))
-        controls.addView(ui.label("Guide mode uses Google Play Services for AR, governed by the Google Privacy Policy (policies.google.com/privacy).", 16, ui.secondary))
+        ui.addBlock(controls, sensitivityCard)
+        ui.addBlock(controls, ui.card().apply {
+            addView(ui.label("Hands-free gestures", 21, ui.primary, true))
+            addSlider(this, "Gesture size", 70, (runtime.profile.gestureSize * 100).toInt() - 15,
+                { "${it + 15}%" }) { save(runtime.profile.copy(gestureSize = (it + 15) / 100f)) }
+            addSlider(this, "Gesture hold time", 13, (runtime.profile.holdMs - 200) / 100,
+                { "${200 + it * 100} ms" }) { save(runtime.profile.copy(holdMs = 200 + it * 100)) }
+            val actions = GestureAction.entries
+            val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None")
+            addView(ui.label("Smile action", 18, ui.primary, true))
+            addSpinner(this, "Smile action", actionLabels, actions.indexOf(runtime.profile.smile)) {
+                save(runtime.profile.copy(smile = actions[it]))
+            }
+            addView(ui.label("Head-turn action", 18, ui.primary, true))
+            addSpinner(this, "Head-turn action", actionLabels, actions.indexOf(runtime.profile.headTurn)) {
+                save(runtime.profile.copy(headTurn = actions[it]))
+            }
+            addView(ui.label("Hold your face neutral during calibration, move your head to position the cursor, then hold the selected gesture. Release before performing it again.", 17, ui.secondary))
+        })
+        ui.addBlock(controls, ui.card(ui.neutral).apply {
+            addView(ui.label("Guide mode uses Google Play Services for AR, governed by the Google Privacy Policy (policies.google.com/privacy).", 16, ui.secondary))
+        })
         return controls
     }
 
@@ -306,10 +373,8 @@ class MainActivity : Activity() {
         }
         assistantPanel.view.visibility = if (assistant) View.VISIBLE else View.GONE
         settingsPage.visibility = if (assistant) View.GONE else View.VISIBLE
-        assistantTab.isSelected = assistant
-        settingsTab.isSelected = !assistant
-        ui.styleButton(assistantTab, assistant)
-        ui.styleButton(settingsTab, !assistant)
+        ui.styleNavigation(assistantTab, assistant, R.drawable.ic_assistant_tab)
+        ui.styleNavigation(settingsTab, !assistant, R.drawable.ic_settings_tab)
     }
 
     private fun editPersonalization(fromAssistant: Boolean) {
@@ -431,8 +496,8 @@ class MainActivity : Activity() {
         assistantPanel.clearAction()
     }
 
-    private fun addMode(parent: LinearLayout, mode: Mode, title: String) {
-        val button = ui.button(title, true) { requestMode(mode, false) }
+    private fun addMode(parent: LinearLayout, mode: Mode) {
+        val button = ui.toolButton(mode, ui.modeTitle(mode), ui.modeDetail(mode)) { requestMode(mode, false) }
         modeButtons[mode] = button
         parent.addView(button)
     }
@@ -515,21 +580,8 @@ class MainActivity : Activity() {
 
     private fun showMode(mode: Mode) {
         if (!::modeText.isInitialized) return
-        modeText.text = when (mode) {
-            Mode.IDLE -> "MODE: PAUSED"
-            Mode.GUIDE -> "MODE: GUIDE"
-            Mode.SOUND -> "MODE: SOUND"
-            Mode.CONTROL -> "MODE: CONTROL"
-        }
         modeButtons.forEach { (key, button) ->
-            button.isSelected = key == mode
-            val title = when (key) {
-                Mode.GUIDE -> "Guide — obstacles and distance"
-                Mode.SOUND -> "Sound — environmental alerts"
-                Mode.CONTROL -> "Control — head and face gestures"
-                else -> "Paused"
-            }
-            button.text = if (key == mode) getString(R.string.active_mode_label, title) else title
+            ui.styleTool(button, key, ui.modeTitle(key), ui.modeDetail(key), key == mode)
         }
         if (mode == Mode.CONTROL) showSensorStatus(runtime.controlStatus)
         renderAlert()
@@ -544,8 +596,29 @@ class MainActivity : Activity() {
         if (!::alert.isInitialized || !::router.isInitialized) return
         val event = currentAlert
         val urgent = event?.priority == Priority.DANGER
-        alertPanel.background = ui.surface(ui.panel, if (urgent) ui.danger else ui.border)
-        alert.setTextColor(if (urgent) ui.danger else ui.primary)
+        val warning = event?.priority == Priority.WARNING
+        val fill = when {
+            urgent -> ui.dangerFill
+            warning -> ui.warningFill
+            else -> ui.panel
+        }
+        val emphasis = when {
+            urgent -> ui.danger
+            warning -> ui.warning
+            else -> ui.primary
+        }
+        alertPanel.background = ui.surface(fill, if (urgent || warning) emphasis else ui.divider,
+            radius = 22, strokeWidth = if (urgent || warning) 2 else 1)
+        alert.setTextColor(emphasis)
+        val modeLabel = "Mode: ${ui.modeTitle(router.mode)}"
+        val statusLabel = when {
+            urgent -> "$modeLabel · Danger"
+            warning -> "$modeLabel · Warning"
+            else -> modeLabel
+        }
+        if (modeText.text.toString() != statusLabel) modeText.text = statusLabel
+        modeText.background = ui.surface(if (urgent || warning) emphasis else ui.modeColor(router.mode), radius = 18)
+        modeText.setTextColor(if (urgent || warning) ui.panel else ui.primary)
         alert.accessibilityLiveRegion = if (urgent) View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
             else View.ACCESSIBILITY_LIVE_REGION_POLITE
         val message = when {
@@ -647,7 +720,7 @@ class MainActivity : Activity() {
         val message = when {
             !voiceAvailable -> "Voice requests need an installed on-device recognizer (Android 12+). Text requests work offline."
             router.mode == Mode.SOUND -> "Speaking a request briefly pauses sound monitoring. Type for uninterrupted monitoring."
-            else -> "Voice requests use the microphone only while you speak."
+            else -> "Microphone is on only for your voice request."
         }
         assistantPanel.updateVoice(false, message)
     }
@@ -683,8 +756,10 @@ class MainActivity : Activity() {
     private fun addSpinner(parent: LinearLayout, title: String, options: List<String>, selection: Int,
                            changed: (Int) -> Unit): Spinner {
         val spinner = Spinner(this, Spinner.MODE_DROPDOWN).apply {
+            id = View.generateViewId()
             contentDescription = title
             minimumHeight = ui.dp(56)
+            backgroundTintList = ColorStateList.valueOf(ui.border)
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_item, options).apply {
                 setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
@@ -696,7 +771,11 @@ class MainActivity : Activity() {
             }
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
-        parent.addView(spinner, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val dropdown = ui.card(ui.neutral, ui.divider, padding = 6)
+        dropdown.addView(spinner, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        parent.addView(dropdown, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = ui.dp(8)
+        })
         return spinner
     }
 

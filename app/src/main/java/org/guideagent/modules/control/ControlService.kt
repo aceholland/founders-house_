@@ -11,10 +11,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -106,10 +106,17 @@ class ControlService : AccessibilityService() {
         cursor = pointer
         val stop = Button(this).apply {
             setText(R.string.stop_control)
+            isAllCaps = false
             textSize = 16f
             minHeight = (56 * resources.displayMetrics.density).toInt()
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(35, 70, 76))
+            setTextColor(getColor(R.color.guide_paper))
+            background = GradientDrawable().apply {
+                setColor(getColor(R.color.guide_ink))
+                cornerRadius = 18 * resources.displayMetrics.density
+                setStroke((2 * resources.displayMetrics.density).toInt(), getColor(R.color.guide_paper))
+            }
+            setPadding((14 * resources.displayMetrics.density).toInt(), 0,
+                (14 * resources.displayMetrics.density).toInt(), 0)
             setOnClickListener { stopControl() }
         }
         val params = WindowManager.LayoutParams(
@@ -204,6 +211,9 @@ class ControlService : AccessibilityService() {
         var yFraction = 0.5f
         var visible = false
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ink = getColor(R.color.guide_ink)
+        private val paper = getColor(R.color.guide_paper)
+        private val rose = getColor(R.color.guide_rose)
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         override fun onDraw(canvas: Canvas) {
             if (!visible) return
@@ -211,11 +221,13 @@ class ControlService : AccessibilityService() {
             val cy = yFraction * height
             val radius = 15 * resources.displayMetrics.density
             paint.style = Paint.Style.FILL
-            paint.color = Color.rgb(20, 28, 34)
-            canvas.drawCircle(cx, cy, radius + 5, paint)
-            paint.color = Color.rgb(136, 219, 204)
+            paint.color = paper
+            canvas.drawCircle(cx, cy, radius + 7 * resources.displayMetrics.density, paint)
+            paint.color = ink
+            canvas.drawCircle(cx, cy, radius + 4 * resources.displayMetrics.density, paint)
+            paint.color = rose
             canvas.drawCircle(cx, cy, radius, paint)
-            paint.color = Color.BLACK
+            paint.color = ink
             canvas.drawCircle(cx, cy, 3f * resources.displayMetrics.density, paint)
         }
     }

@@ -1,0 +1,6 @@
+<resources>
+    <style name="AppTheme" parent="@style/GuideAgentThemeBase">
+        <item name="android:navigationBarColor">@color/guide_canvas</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

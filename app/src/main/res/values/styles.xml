@@ -1,10 +1,18 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#111820</item>
-        <item name="android:colorAccent">#88DBCC</item>
-        <item name="android:statusBarColor">#111820</item>
-        <item name="android:navigationBarColor">#111820</item>
+    <style name="GuideAgentThemeBase" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowBackground">@color/guide_canvas</item>
+        <item name="android:colorBackground">@color/guide_canvas</item>
+        <item name="android:colorBackgroundFloating">@color/guide_paper</item>
+        <item name="android:textColorPrimary">@color/guide_ink</item>
+        <item name="android:textColorSecondary">@color/guide_muted</item>
+        <item name="android:colorAccent">@color/guide_accent</item>
+        <item name="android:colorControlActivated">@color/guide_accent</item>
+        <item name="android:colorControlNormal">@color/guide_border</item>
+        <item name="android:statusBarColor">@color/guide_canvas</item>
+        <item name="android:navigationBarColor">@color/guide_nav</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
+    <style name="AppTheme" parent="@style/GuideAgentThemeBase" />
 </resources>
 

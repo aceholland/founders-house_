@@ -1,0 +1,21 @@
+<resources>
+    <color name="guide_canvas">#F8F2E6</color>
+    <color name="guide_paper">#FFFDF8</color>
+    <color name="guide_neutral">#EFE9DD</color>
+    <color name="guide_ink">#201F1B</color>
+    <color name="guide_muted">#504A42</color>
+    <color name="guide_border">#6F6559</color>
+    <color name="guide_divider">#D9D0C0</color>
+    <color name="guide_accent">#833A55</color>
+    <color name="guide_rose">#F3B7CD</color>
+    <color name="guide_rose_light">#F9DFE8</color>
+    <color name="guide_gold">#F5D976</color>
+    <color name="guide_gold_light">#FFF0B8</color>
+    <color name="guide_blue">#BCDEF2</color>
+    <color name="guide_green">#C9D9A8</color>
+    <color name="guide_warning_fill">#FFEDBB</color>
+    <color name="guide_warning">#67440C</color>
+    <color name="guide_danger_fill">#F9DAD7</color>
+    <color name="guide_danger">#871F2A</color>
+    <color name="guide_nav">#24231F</color>
+</resources>

@@ -1,0 +1,185 @@
+package org.guideagent.voice
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+
+/** One explicit microphone session, reused for assistant requests and continuous live captions. */
+internal class ElevenLabsVoiceInput(
+    context: Context,
+    private val api: ElevenLabsApi,
+    private val credentials: ElevenLabsCredentials
+) {
+    private val appContext = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private var session: Session? = null
+    val active: Boolean get() = session != null
+
+    fun isAvailable(): Boolean = credentials.hasKey()
+
+    fun start(
+        language: String?,
+        status: (String) -> Unit,
+        partial: (String) -> Unit,
+        committed: (String) -> Unit,
+        failure: (String) -> Unit
+    ) {
+        if (active) return
+        val key = credentials.readKey()
+        if (key == null) {
+            failure("Add your ElevenLabs API key in Modes & settings.")
+            return
+        }
+        if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            failure("Microphone permission is required.")
+            return
+        }
+        val next = Session(status, partial, committed, failure)
+        session = next
+        status("Connecting to ElevenLabs…")
+        try {
+            next.socket = api.transcribe(key, language, next)
+            main.postDelayed(next.connectionTimeout, 15_000)
+        } catch (_: RuntimeException) {
+            next.fail("Could not start ElevenLabs transcription.")
+        }
+    }
+
+    fun cancel() {
+        val previous = session
+        session = null
+        previous?.close()
+    }
+
+    private inner class Session(
+        private val status: (String) -> Unit,
+        private val partial: (String) -> Unit,
+        private val committed: (String) -> Unit,
+        private val failure: (String) -> Unit
+    ) : WebSocketListener() {
+        @Volatile var socket: WebSocket? = null
+        @Volatile private var closed = false
+        private val recorderLock = Any()
+        private var recorder: AudioRecord? = null
+        private var started = false
+        val connectionTimeout = Runnable { fail("ElevenLabs connection timed out.") }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            val message = try { JSONObject(text) } catch (_: Exception) { return }
+            val type = message.optString("message_type")
+            when (type) {
+                "session_started" -> main.post {
+                    if (session !== this || started) return@post
+                    started = true
+                    main.removeCallbacks(connectionTimeout)
+                    status("Listening with ElevenLabs…")
+                    Thread({ capture(webSocket) }, "GuideAgent-Scribe").start()
+                }
+                "partial_transcript" -> main.post {
+                    if (session === this) partial(message.optString("text"))
+                }
+                "committed_transcript" -> main.post {
+                    val transcript = message.optString("text").trim()
+                    if (session === this && transcript.isNotEmpty()) committed(transcript)
+                }
+                "auth_error", "quota_exceeded", "rate_limited", "transcriber_error",
+                "input_error", "error", "commit_throttled", "unaccepted_terms",
+                "session_time_limit_exceeded", "resource_exhausted" -> fail(when (type) {
+                    "auth_error" -> ElevenLabsApi.errorMessage(401)
+                    "quota_exceeded", "rate_limited", "resource_exhausted" -> ElevenLabsApi.errorMessage(429)
+                    else -> "ElevenLabs transcription stopped. Try again."
+                })
+            }
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            fail(ElevenLabsApi.errorMessage(response?.code))
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            fail("ElevenLabs transcription ended.")
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+            fail("ElevenLabs transcription ended.")
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun capture(webSocket: WebSocket) {
+            var microphone: AudioRecord? = null
+            try {
+                val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT)
+                check(minimum > 0)
+                val record = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minimum, CHUNK_BYTES * 2))
+                microphone = record
+                synchronized(recorderLock) {
+                    if (closed) return
+                    check(record.state == AudioRecord.STATE_INITIALIZED)
+                    recorder = record
+                    record.startRecording()
+                    check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                }
+                val buffer = ByteArray(CHUNK_BYTES)
+                while (!closed) {
+                    val count = record.read(buffer, 0, buffer.size, AudioRecord.READ_BLOCKING)
+                    if (closed) break
+                    if (count <= 0) error("Microphone stopped")
+                    val chunk = JSONObject()
+                        .put("message_type", "input_audio_chunk")
+                        .put("audio_base_64", Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP))
+                        .put("sample_rate", RATE)
+                        .put("commit", false)
+                    if (webSocket.queueSize() > 128_000 || !webSocket.send(chunk.toString())) {
+                        fail("ElevenLabs connection cannot keep up with the microphone.")
+                        break
+                    }
+                }
+            } catch (_: Exception) {
+                if (!closed) fail("Could not continue microphone transcription.")
+            } finally {
+                synchronized(recorderLock) {
+                    if (recorder === microphone) recorder = null
+                    microphone?.let {
+                        runCatching { it.stop() }
+                        runCatching { it.release() }
+                    }
+                }
+            }
+        }
+
+        fun fail(message: String) {
+            main.post {
+                if (session !== this) return@post
+                cancel()
+                failure(message)
+            }
+        }
+
+        fun close() {
+            closed = true
+            main.removeCallbacks(connectionTimeout)
+            socket?.cancel()
+            synchronized(recorderLock) { runCatching { recorder?.stop() } }
+        }
+    }
+
+    companion object {
+        private const val RATE = 16_000
+        private const val CHUNK_BYTES = RATE / 10 * 2
+    }
+}

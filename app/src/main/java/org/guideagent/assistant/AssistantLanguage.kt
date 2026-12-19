@@ -34,8 +34,8 @@ object AssistantLanguage {
                 "मोड चुनने, उसका कंपन महसूस करने, शुरू करने, अलर्ट दोहराने या सहायता रोकने के लिए स्पर्श नियंत्रण का उपयोग करें।")
         }
         return choose(profile,
-            "Try $requests. Ask for the current alert, change your preferences or say Stop at any time.",
-            "$requests आज़माएँ। अभी का अलर्ट पूछें, सहायता की सेटिंग बदलें या रुकिए कहें।")
+            "Try $requests. Start live captions, ask for the current alert, change your preferences or say Stop at any time.",
+            "$requests आज़माएँ। लाइव कैप्शन शुरू करें, अभी का अलर्ट पूछें, सहायता की सेटिंग बदलें या रुकिए कहें।")
     }
 
     fun status(profile: Profile, mode: Mode, alert: FeedbackEvent?, sensorStatus: String): String {

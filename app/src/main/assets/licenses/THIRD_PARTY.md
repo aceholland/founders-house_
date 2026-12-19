@@ -11,6 +11,9 @@ The user's build document supplied repository names as plain text. The demo-tier
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe), Maven `com.google.mediapipe:tasks-audio:0.10.21`, `tasks-vision:0.10.21` and `tasks-text:0.10.21` | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE), Maven metadata and upstream licence | On-device MediaPipe Tasks APIs and native inference libraries, including semantic language embeddings. |
 | Google ARCore SDK Maven `com.google.ar:core:1.48.0` | [ARCore Additional Terms of Service](https://developers.google.com/ar/develop/terms), declared in Maven POM | Uses public local Depth, tracking, camera image and plane APIs. Google Play Services for AR is a separate device prerequisite. No ARCore cloud services are enabled. |
 | Kotlin Android plugin 2.1.21, Android Gradle Plugin 8.9.2, Gradle 8.11.1, JUnit 4.13.2 | Kotlin, AGP and Gradle Apache-2.0; JUnit EPL-1.0 | Build tools and local JVM tests. No JUnit test code is packaged in the APK. |
+| [OkHttp](https://github.com/square/okhttp) 4.12.0 | Apache-2.0 | HTTPS streaming and WebSocket transport for the ElevenLabs API. |
+
+[ElevenLabs](https://elevenlabs.io/docs/overview/models) is an external speech service used with the device owner's API key. Voice requests and captions send microphone audio to Scribe; spoken feedback sends text for synthesis. Voice models are hosted by ElevenLabs and are not bundled.
 
 ## Packaged models
 

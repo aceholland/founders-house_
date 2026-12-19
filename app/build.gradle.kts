@@ -14,8 +14,8 @@ android {
         applicationId = "org.guideagent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -29,6 +29,7 @@ dependencies {
     implementation("com.google.mediapipe:tasks-vision:0.10.21")
     implementation("com.google.mediapipe:tasks-text:0.10.21")
     implementation("com.google.ar:core:1.48.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
 }
 

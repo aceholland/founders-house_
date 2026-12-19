@@ -3,6 +3,9 @@ package org.guideagent.core
 import android.content.Context
 import org.guideagent.assistant.AssistantBackend
 import org.guideagent.assistant.SqliteAssistantHistory
+import org.guideagent.voice.ElevenLabsApi
+import org.guideagent.voice.ElevenLabsCredentials
+import org.guideagent.voice.ElevenLabsSpeechOutput
 
 class AgentRuntime private constructor(context: Context) {
     private val database = AgentDatabase(context)
@@ -12,7 +15,12 @@ class AgentRuntime private constructor(context: Context) {
     var profilePersisted = true
         private set
     internal val assistant = AssistantBackend(SqliteAssistantHistory(database), { profile.keepRequestHistory })
-    private val speech = SpeechOutput(context) { profile }
+    internal val voiceCredentials = ElevenLabsCredentials(context)
+    internal val voiceApi = ElevenLabsApi()
+    internal var voiceStatus = if (voiceCredentials.hasKey()) "ElevenLabs key saved." else "ElevenLabs key needed."
+        private set
+    internal var voiceStatusListener: ((String) -> Unit)? = null
+    private val speech = ElevenLabsSpeechOutput(voiceApi, voiceCredentials, { profile }) { updateVoiceStatus(it) }
     private val vibration = VibrationOutput(context) { profile }
     val text = TextOutput()
     val feedback = FeedbackEngine(listOf(speech, vibration, text))
@@ -51,6 +59,19 @@ class AgentRuntime private constructor(context: Context) {
     }
 
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
+
+    internal fun stopSpeech() = speech.clear()
+
+    internal fun updateVoiceStatus(message: String) {
+        voiceStatus = message
+        voiceStatusListener?.invoke(message)
+    }
+
+    internal fun testVoice() {
+        feedback.announceIfQuiet(FeedbackEvent("assistant:voice-test", Priority.INFO,
+            if (profile.language.startsWith("hi")) "नमस्ते, मैं आपका गाइड असिस्टेंट हूँ।"
+            else "Hello, I am your Guide Agent.", 0f, Haptic.NONE), speech)
+    }
 
     fun playTouchCue(cue: Haptic): Boolean {
         if (profile.assistantInput != AssistantInput.HAPTIC_FIRST) return false

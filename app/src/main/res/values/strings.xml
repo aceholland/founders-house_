@@ -3,7 +3,7 @@
     <string name="stop_control">Stop control</string>
     <string name="active_mode_label">%1$s (active)</string>
     <string name="slider_value">%1$s — %2$s</string>
-    <string name="personalization_preview">Your setup: %1$s\n%2$s. Text works offline. Voice needs an installed on-device speech recognizer.</string>
+    <string name="personalization_preview">Your setup: %1$s\n%2$s. Text works offline. Voice uses ElevenLabs and needs an API key and internet.</string>
     <string name="personalization_haptic_preview">Your setup: %1$s\n%2$s. Use the touch menu and vibration cues to choose tools, repeat alerts and stop assistance.</string>
     <string name="tactile_selected_tool">Selected tool: %1$s</string>
     <string name="tactile_start_tool">Start %1$s</string>

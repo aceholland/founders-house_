@@ -24,11 +24,11 @@ function resample24kTo16k(pcm) {
   return output;
 }
 
-async function transcribe(token, audio) {
+async function transcribe(token, audio, language) {
   const url = new URL("wss://api.elevenlabs.io/v1/speech-to-text/realtime");
   for (const [key, value] of Object.entries({
     token, model_id: "scribe_v2_realtime", audio_format: "pcm_16000",
-    language_code: "en", commit_strategy: "manual",
+    language_code: language, commit_strategy: "vad", vad_silence_threshold_secs: "0.8",
   })) url.searchParams.set(key, value);
   const socket = new WebSocket(url);
   let timeout;
@@ -38,25 +38,29 @@ async function transcribe(token, audio) {
       socket.addEventListener("error", () => reject(new Error("Scribe WebSocket connection failed.")));
       socket.addEventListener("close", () => reject(new Error("Scribe closed before returning a transcript.")));
       let sent = false;
+      let partialCount = 0;
       socket.addEventListener("message", (event) => {
         const message = JSON.parse(event.data);
         if (message.message_type === "session_started" && !sent) {
           sent = true;
           void (async () => {
-            const pcm = Buffer.concat([audio, Buffer.alloc(16_000)]);
+            const pcm = Buffer.concat([audio, Buffer.alloc(64_000)]);
             for (let offset = 0; offset < pcm.length; offset += 3200) {
+              if (socket.readyState !== WebSocket.OPEN) return;
               const chunk = pcm.subarray(offset, Math.min(offset + 3200, pcm.length));
               socket.send(JSON.stringify({
                 message_type: "input_audio_chunk",
                 audio_base_64: chunk.toString("base64"),
                 sample_rate: 16_000,
-                commit: offset + 3200 >= pcm.length,
+                commit: false,
               }));
               await delay(100);
             }
           })().catch(() => reject(new Error("Could not send the test audio to Scribe.")));
+        } else if (message.message_type === "partial_transcript" && message.text?.trim()) {
+          partialCount++;
         } else if (message.message_type === "committed_transcript" && message.text?.trim()) {
-          resolve(message.text);
+          resolve({ text: message.text, partialCount });
         } else if (["auth_error", "error", "input_error", "quota_exceeded", "rate_limited", "transcriber_error"].includes(message.message_type)) {
           reject(new Error("Scribe returned " + message.message_type + "."));
         }
@@ -66,6 +70,14 @@ async function transcribe(token, audio) {
     clearTimeout(timeout);
     if (socket.readyState === WebSocket.OPEN) socket.close();
   }
+}
+
+async function createToken(base) {
+  const session = await fetch(base + "/v1/voice/scribe-token", { method: "POST" });
+  assert.equal(session.status, 200, "Session-token request failed with HTTP " + session.status);
+  const { token } = await session.json();
+  assert.ok(typeof token === "string" && token.length > 0);
+  return token;
 }
 
 const server = createVoiceServer({ apiKey });
@@ -93,19 +105,24 @@ try {
     body: JSON.stringify({ text: "नमस्ते, मैं आपका सहायक हूँ।", language: "hi" }),
   });
   assert.equal(hindi.status, 200, "Hindi TTS failed with HTTP " + hindi.status);
-  assert.ok((await hindi.arrayBuffer()).byteLength > 2400);
-  console.log("PASS: Hindi ElevenLabs speech generated");
+  const hindiAudio = Buffer.from(await hindi.arrayBuffer());
+  assert.ok(hindiAudio.length > 2400 && hindiAudio.length % 2 === 0);
+  console.log("PASS: Hindi ElevenLabs speech generated (" + hindiAudio.length + " PCM bytes)");
 
-  const session = await fetch(base + "/v1/voice/scribe-token", { method: "POST" });
-  assert.equal(session.status, 200, "Session-token request failed with HTTP " + session.status);
-  const { token } = await session.json();
-  assert.ok(typeof token === "string" && token.length > 0);
+  const token = await createToken(base);
   console.log("PASS: backend returned a short-lived Scribe token");
 
-  const result = await transcribe(token, resample24kTo16k(audio));
-  assert.match(result.toLowerCase(), /guide/);
-  assert.match(result.toLowerCase(), /test/);
-  console.log("PASS: real-time Scribe transcribed the generated speech");
+  const result = await transcribe(token, resample24kTo16k(audio), "en");
+  assert.match(result.text.toLowerCase(), /guide/);
+  assert.match(result.text.toLowerCase(), /test/);
+  assert.ok(result.partialCount > 0, "Expected live interim English captions");
+  console.log("PASS: English Scribe (" + result.partialCount + " live updates): " + result.text);
+
+  const hindiResult = await transcribe(await createToken(base), resample24kTo16k(hindiAudio), "hi");
+  assert.match(hindiResult.text, /नमस्ते|नमस्कार/);
+  assert.match(hindiResult.text, /सहायक/);
+  assert.ok(hindiResult.partialCount > 0, "Expected live interim Hindi captions");
+  console.log("PASS: Hindi Scribe (" + hindiResult.partialCount + " live updates): " + hindiResult.text);
 } catch (error) {
   console.error("Live test failed: " + error.message);
   process.exitCode = 1;

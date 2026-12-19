@@ -36,7 +36,7 @@ The app is ready to use speech and captions after the developer configures the s
 
 1. Create a key in the [ElevenLabs dashboard](https://elevenlabs.io/app/settings/api-keys) with Text to Speech and Speech to Text permissions.
 2. Copy `backend/.env.example` to `backend/.env` and paste the key after `ELEVENLABS_API_KEY=`. This file is ignored by Git.
-3. With Node.js 22 or newer, run the backend from its directory.
+3. With Node.js 22.19+ or 24.6+, run the backend from its directory. The start script uses the system's trusted certificate store in addition to Node's bundled certificates.
 
 ```powershell
 cd backend
@@ -61,7 +61,7 @@ npm.cmd test
 npm.cmd run test:live
 ```
 
-The first command mocks provider responses. The live test consumes a small amount of ElevenLabs usage to check real English and Hindi speech, a Scribe session token and transcription of generated speech. Tests do not print the API key or session token.
+The first command mocks provider responses. The live test consumes a small amount of ElevenLabs usage to check real English and Hindi speech, Scribe session tokens, and silence-based real-time transcription of both generated utterances. Tests do not print the API key or session token.
 
 All spoken app feedback uses streaming ElevenLabs Flash v2.5 synthesis. Voice input and captions use Scribe v2 Realtime. The app sends alert or reply text for synthesis and streams microphone audio during explicit voice or caption sessions. ElevenLabs processes that data under its [privacy policy](https://elevenlabs.io/privacy-policy). The app does not save raw microphone audio or live captions to disk. API usage may incur charges. Voice and captions require connectivity; use text and/or vibration for the airplane-mode sensor demo and retain local feedback channels for urgent alerts.
 

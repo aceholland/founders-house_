@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": { "node": "^22.19.0 || >=24.6.0" },
   "scripts": {
-    "start": "node --env-file-if-exists=.env server.mjs",
+    "start": "node --use-system-ca --env-file-if-exists=.env server.mjs",
     "test": "node --test server.test.mjs",
-    "test:live": "node --env-file-if-exists=.env live-test.mjs"
+    "test:live": "node --use-system-ca --env-file-if-exists=.env live-test.mjs"
   }
 }

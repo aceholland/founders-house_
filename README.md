@@ -4,6 +4,10 @@ Guide Agent 0.8.1 is a personalized offline Android AI assistant for people who 
 
 The [checkpoint tracker](docs/checkpoints.md) maps each item in the supplied build document to its implementation, measurements and remaining field work. Follow the [airplane-mode demo](docs/demo_script.md) to reproduce the shared route and classroom examples.
 
+## Install on an Android phone
+
+Open the [Guide Agent install page](https://aceholland.github.io/founders-house_/) on your phone and tap **Download for Android**. Open the downloaded file, tap **Install**, then **Open**. If Android asks, allow installation from the app opening the download. The installed assistant works in airplane mode. [Release downloads](https://github.com/aceholland/founders-house_/releases/tag/v0.8.1)
+
 ## Build and install
 
 Requirements are JDK 17, Android SDK Platform 35, Android Build Tools 35 and Android 8.0 (API 26) or later.

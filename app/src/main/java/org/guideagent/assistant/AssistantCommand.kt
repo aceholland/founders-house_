@@ -3,6 +3,7 @@ package org.guideagent.assistant
 import org.guideagent.core.Mode
 import org.guideagent.core.AdditionalTool
 import org.guideagent.core.Profile
+import org.guideagent.modules.guide.Direction
 import java.util.Locale
 
 enum class FeedbackChannel { SPEECH, VIBRATION, LARGE_TEXT }
@@ -10,6 +11,11 @@ enum class FeedbackChannel { SPEECH, VIBRATION, LARGE_TEXT }
 sealed interface AssistantCommand {
     data class UseTool(val mode: Mode) : AssistantCommand
     data class OpenAdditional(val tool: AdditionalTool) : AssistantCommand
+    data class GuideHeading(val direction: Direction) : AssistantCommand
+    data class GuideTarget(val label: String) : AssistantCommand
+    data object GuideExplain : AssistantCommand
+    data object ClearGuideGoal : AssistantCommand
+    data object VerifyGuideVoice : AssistantCommand
     data object StartPreferred : AssistantCommand
     data object Stop : AssistantCommand
     data object Status : AssistantCommand
@@ -41,7 +47,7 @@ object AssistantCommands {
         Mode.GUIDE to setOf("guide", "obstacle", "obstacles", "distance", "vision", "walk", "walking",
             "ahead", "in front", "collision", "drop off"),
         Mode.SOUND to setOf("sound", "sounds", "siren", "sirens", "horn", "horns", "doorbell",
-            "doorbells", "alarm", "alarms", "knock", "knocks", "hearing", "noise", "noises"),
+            "doorbells", "alarm", "alarms", "knock", "knocks", "hearing", "noise", "noises", "shout", "shouts", "shouting"),
         Mode.CONTROL to setOf("control", "hands free", "head pointer", "head gesture", "head gestures",
             "face gesture", "facial gestures", "face", "smile", "mobility")
     )
@@ -117,8 +123,10 @@ object AssistantCommands {
                     AdditionalTool.COMMUNICATE
                 text in setOf("sign playback", "show signs", "show sign language avatar", "speech to sign",
                     "caption to sign") -> AdditionalTool.SIGNS
+                text in setOf("story", "stories", "tell me a story", "read a story", "sign stories", "story for children",
+                    "hearing accessible stories", "kahanii", "कहानी सुनाओ") -> AdditionalTool.STORIES
                 text in setOf("describe scene", "describe the scene", "remember this scene", "remember surroundings",
-                    "scene memory", "आस पास बताओ") || text.startsWith("where did i leave ") ||
+                    "scene memory", "ask about the scene", "आस पास बताओ") || text.startsWith("where did i leave ") ||
                     text.startsWith("where did i last see ") -> AdditionalTool.SCENE
                 text in setOf("social cues", "facial cues", "describe expressions", "face expressions") ->
                     AdditionalTool.SOCIAL
@@ -134,6 +142,28 @@ object AssistantCommands {
                 else -> null
             }
         if (additional != null) return AssistantCommand.OpenAdditional(additional)
+
+        if (text in setOf("describe guide path", "what path can i take", "what are my path options",
+                "where can i go", "why did you stop", "is the path clear", "रास्ता समझाओ"))
+            return AssistantCommand.GuideExplain
+        if (text in setOf("clear guide goal", "cancel guide goal", "stop looking for the target"))
+            return AssistantCommand.ClearGuideGoal
+        if (text in setOf("verify guide voice", "verified guide request", "verify guide command"))
+            return AssistantCommand.VerifyGuideVoice
+        val heading = Regex("^(?:guide (?:me )?|check (?:the )?|look )?(left|right|ahead|straight)(?: path| corridor)?$")
+            .matchEntire(text)?.groupValues?.get(1)
+        if (heading != null) return AssistantCommand.GuideHeading(when (heading) {
+            "left" -> Direction.LEFT
+            "right" -> Direction.RIGHT
+            else -> Direction.AHEAD
+        })
+        val target = Regex("^(?:find|locate|look for) (?:a |an |the )?(.+)$").matchEntire(text)?.groupValues?.get(1)
+        if (target in setOf("chair", "bench", "person", "bicycle", "bus", "car", "motorcycle", "dog",
+                "bottle", "traffic light", "stop sign", "suitcase", "backpack", "handbag", "dining table",
+                "couch", "bed", "toilet", "sink", "refrigerator", "umbrella", "door", "doorway",
+                "opening", "stairs", "curb", "ramp")) {
+            return AssistantCommand.GuideTarget(target!!)
+        }
 
         val channel = Regex("^(turn on|turn off|enable|disable|mute|unmute) (?:the )?(.+)$").matchEntire(text)
         if (channel != null) {

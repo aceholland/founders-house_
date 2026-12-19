@@ -281,6 +281,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
             is VoiceWorkflowAction.OpenTool -> host.launchVerifiedWorkflow(action.tool, request.spokenCommand)
             is VoiceWorkflowAction.StartMode -> host.launchVerifiedMode(action.mode)
             is VoiceWorkflowAction.Navigate -> host.performVerifiedNavigation(action.action)
+            is VoiceWorkflowAction.GuideInstruction -> host.launchVerifiedGuideRequest(action.request)
             VoiceWorkflowAction.PreparePayment -> {
                 VoiceWorkflowAccess.grantPaymentPreparation()
                 try {

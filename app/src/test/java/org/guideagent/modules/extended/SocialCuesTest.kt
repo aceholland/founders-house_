@@ -1,5 +1,6 @@
 package org.guideagent.modules.extended
 
+import org.guideagent.modules.guide.Direction
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -34,5 +35,10 @@ class SocialCuesTest {
         val multiple = readSocialCues(2, neutral + ("jawOpen" to 0.8f))
         assertTrue(multiple.faceDetected)
         assertEquals("2 faces detected. Aim at one face for individual shape cues.", multiple.description())
+    }
+
+    @Test fun addsCameraRelativeFacePositionsForSocialContext() {
+        val result = readSocialCues(2, emptyMap(), listOf(Direction.LEFT, Direction.RIGHT))
+        assertTrue(result.description().contains("1 left, 1 right"))
     }
 }

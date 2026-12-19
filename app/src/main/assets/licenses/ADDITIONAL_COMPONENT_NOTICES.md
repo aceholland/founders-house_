@@ -58,3 +58,10 @@ The distributed Tesseract4Android native binaries identify LLVM Android commit `
 ## Indian Sign Language feature normalization
 
 Guide Agent's sign feature normalization adapts an approach from ISLKit, copyright (c) 2026 Jayraj, under its [MIT license](ISLKit-MIT.txt). [ISLKit LICENSE at examined revision](https://github.com/jbrathwa/islkit/blob/6acf88922ff3708aeb6c1fbeadfdc44cb52d788f/LICENSE).
+
+## Local depth, face embeddings, neural OCR and ISL references
+
+- Google's Project Guideline depth model is redistributed under Apache-2.0, with the original checkout and model card identified in [THIRD_PARTY.md](THIRD_PARTY.md). Kotlin geometry and calibration source includes the attribution and modification notes.
+- Google's published LiteRT 1.4.2 Android package includes the [extracted license](LiteRT-1.4.2-LICENSE.txt). The Intel Open Model Zoo 0095 face-embedding artifact includes the [original and conversion notice](INTEL_FACE_MODEL_NOTICE.txt).
+- PaddlePaddle PP-OCRv5 model and configuration provenance and the adapted decoding steps are documented in the [PaddleOCR notice](PADDLEOCR_NOTICE.txt). Its runtime, Microsoft ONNX Runtime 1.22.0, includes the [MIT license](ONNXRuntime-1.22.0-LICENSE.txt) and [third-party notices](ONNXRuntime-1.22.0-ThirdPartyNotices.txt).
+- INCLUDE sign reference videos and derived landmarks are available under CC BY 4.0 with the [dataset attribution](../sign_reference/ATTRIBUTION.md), [original archive provenance](../sign_reference/manifest.json) and [template manifest](../sign_reference/reference_templates_manifest.json).

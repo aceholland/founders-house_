@@ -1,0 +1,302 @@
+[
+  {
+    "label": "hello",
+    "file": "hello.mp4",
+    "archive": "Greetings_1of2.zip",
+    "original_path": "Greetings/48. Hello/MVI_9984.MOV",
+    "original_sha256": "f41ac676eb1a1d85e7c7a6561fe50dc0abc1da7e2ddca3ed21612b62fc4e761f",
+    "sha256": "04b3e656b8fbaef4099e7e22594be5827a024e5635b5ec7004402a3bea7b9436",
+    "bytes": 73071,
+    "duration_ms": 1960
+  },
+  {
+    "label": "good morning",
+    "file": "good_morning.mp4",
+    "archive": "Greetings_1of2.zip",
+    "original_path": "Greetings/51. Good Morning/MVI_0048.MOV",
+    "original_sha256": "f59dc437c5cceaceef57abb95b3f41d8af3a13d142061d4d6f6f6be64a6343d5",
+    "sha256": "0d8f08e12b553ee14cf34bc9b47a73ec1af9f0a76d4c14e6dd3f7bf151013cb9",
+    "bytes": 88656,
+    "duration_ms": 1710
+  },
+  {
+    "label": "thank you",
+    "file": "thank_you.mp4",
+    "archive": "Greetings_2of2.zip",
+    "original_path": "Greetings/55. Thank you/MVI_9950.MOV",
+    "original_sha256": "a97fd3fe34c4511ff4f6a9fefe3d3b5d2fae08fd0cde4169aca2d14e137d26a5",
+    "sha256": "6c21cbaa1f8d5631c28766e0d017f385b6b544ee4742d220968e9fba7bbec7b7",
+    "bytes": 118160,
+    "duration_ms": 2170
+  },
+  {
+    "label": "good night",
+    "file": "good_night.mp4",
+    "archive": "Greetings_2of2.zip",
+    "original_path": "Greetings/54. Good night/MVI_9944.MOV",
+    "original_sha256": "a6f9420cf837a53da39adb578e957b043bd3f72518e25bcd410aedf232a83b8c",
+    "sha256": "18cfc82ce6b2d20da1a61a006ff8b10ea00f6a53d6e8740e5fcd3d76a84071aa",
+    "bytes": 120483,
+    "duration_ms": 2250
+  },
+  {
+    "label": "dog",
+    "file": "dog.mp4",
+    "archive": "Animals_1of2.zip",
+    "original_path": "Animals/1. Dog/MVI_8561.MP4",
+    "original_sha256": "04de7acc9dd1c0d86de7412577f727dd394670fc135f46c3d172378eceec7cdd",
+    "sha256": "3ad66869ccb2aa303e418ca2071f3a7580793e4c6a837dd99f08ae084e67837a",
+    "bytes": 65491,
+    "duration_ms": 2750
+  },
+  {
+    "label": "cat",
+    "file": "cat.mp4",
+    "archive": "Animals_1of2.zip",
+    "original_path": "Animals/2. Cat/MVI_4151.MOV",
+    "original_sha256": "3137017eea3296a5ca3afaaa99b422025a6d3ef6d89cce61b19164737c38fb99",
+    "sha256": "598c764d3d0d826df0a26c85d2004cc89d2a3ab1292b3404b9b59acea71b5052",
+    "bytes": 99298,
+    "duration_ms": 2000
+  },
+  {
+    "label": "bird",
+    "file": "bird.mp4",
+    "archive": "Animals_1of2.zip",
+    "original_path": "Animals/4. Bird/MVI_8567.MP4",
+    "original_sha256": "d6de9701ad7a37cd11798bab6d6e09430d496878364b2582d3a3832d3b4f9755",
+    "sha256": "291fc8ca3eee48deb372f0d61467a5598e1d7b1187def75d4a6b3b31f92d8566",
+    "bytes": 96149,
+    "duration_ms": 3000
+  },
+  {
+    "label": "fish",
+    "file": "fish.mp4",
+    "archive": "Animals_1of2.zip",
+    "original_path": "Animals/3. Fish/MVI_8566.MP4",
+    "original_sha256": "91b0b8f8e12a95ae259820232af439a4bc8a8eb2497af55f0ff3b8811884e912",
+    "sha256": "572a2025f09c7b7aa1c902fd5468cad11bd271bed9b3a4b51e3676df9873ae3c",
+    "bytes": 69778,
+    "duration_ms": 3170
+  },
+  {
+    "label": "mother",
+    "file": "mother.mp4",
+    "archive": "People_1of5.zip",
+    "original_path": "People/60. Mother/MVI_8625.MP4",
+    "original_sha256": "3897d550f12e69d3e7903d41f34a8dee7b88be45405902875d2c18fc7740bb2c",
+    "sha256": "375d84e26236da28943dec0a02ed50a6ff737a5521d03ffe8ece792f8abc98bf",
+    "bytes": 74335,
+    "duration_ms": 2500
+  },
+  {
+    "label": "father",
+    "file": "father.mp4",
+    "archive": "People_1of5.zip",
+    "original_path": "People/61. Father/MVI_8626.MP4",
+    "original_sha256": "671ec4c8b4f5ca647968e146bac44cf8bae576b70f2e941db7b7634f45f17dab",
+    "sha256": "88e39a0636d968e6de2cf2011bc32350cf910b53d4a80c1bae2b03ce6573e01d",
+    "bytes": 90088,
+    "duration_ms": 2710
+  },
+  {
+    "label": "friend",
+    "file": "friend.mp4",
+    "archive": "People_5of5.zip",
+    "original_path": "People/81. Friend/MVI_8648.MP4",
+    "original_sha256": "58442aea2411f2ca8cd94d3df86502a31f585bb7d74d01f05e32fc293d96787e",
+    "sha256": "fbc359ae1b27d3cd4da9da6b98d909d51231e46f6a48f00408ea2919381f0c1f",
+    "bytes": 85088,
+    "duration_ms": 2420
+  },
+  {
+    "label": "teacher",
+    "file": "teacher.mp4",
+    "archive": "Jobs_1of2.zip",
+    "original_path": "Jobs/84. Teacher/MVI_8865.MP4",
+    "original_sha256": "8051ccc245903ff9b717c651f25f66353628ac70eb29e492318252b248769d19",
+    "sha256": "f4a8e8e48aa02e8cff8bf63884ad20c2dceada5f418f4b642d8fdc49204a992c",
+    "bytes": 90097,
+    "duration_ms": 2460
+  },
+  {
+    "label": "school",
+    "file": "school.mp4",
+    "archive": "Places_2of4.zip",
+    "original_path": "Places/24. School/MVI_3537.MOV",
+    "original_sha256": "ee63583aef8bffe48f90f46bdb8e42d337ee2c51d106534eb25e8f1b1dde8ec9",
+    "sha256": "0b244031b3f9e1b118703875ebd53a38184afcb8b7a1b3afa84a83349e1aaa13",
+    "bytes": 89233,
+    "duration_ms": 1790
+  },
+  {
+    "label": "hospital",
+    "file": "hospital.mp4",
+    "archive": "Places_3of4.zip",
+    "original_path": "Places/30. Hospital/MVI_3639.MOV",
+    "original_sha256": "07043342f1c12c5d021986cf20ce08fc0dec8bd43b2b3ac6511380f7b3bd2c4f",
+    "sha256": "b8867027569f8874c668a543b9dd682ac55120cc9c61cf0eb5d5db7b7f7c7455",
+    "bytes": 152265,
+    "duration_ms": 2210
+  },
+  {
+    "label": "doctor",
+    "file": "doctor.mp4",
+    "archive": "Jobs_1of2.zip",
+    "original_path": "Jobs/87. Doctor/MVI_8875.MP4",
+    "original_sha256": "9b6233d669ab14bdab7cff71736a54474d5deec9e9f41c49b0fcd61917f776cc",
+    "sha256": "843cd6dfec383173343a53dafaa0adde07d96530ff6875f2ab32d9340c23451f",
+    "bytes": 66056,
+    "duration_ms": 2380
+  },
+  {
+    "label": "medicine",
+    "file": "medicine.mp4",
+    "archive": "Society_1of3.zip",
+    "original_path": "Society/3. Medicine/MVI_8934.MP4",
+    "original_sha256": "23d829ddbb38a9fd3725a27e83e07b754838d87c44136456656ef248f4f019d5",
+    "sha256": "e620b3d9051f4d8881e9dbb9b708458020d2c3ab342c44e4341f92ac8cf68220",
+    "bytes": 90666,
+    "duration_ms": 2380
+  },
+  {
+    "label": "patient",
+    "file": "patient.mp4",
+    "archive": "Jobs_1of2.zip",
+    "original_path": "Jobs/88. Patient/MVI_8878.MP4",
+    "original_sha256": "5851cc42daa35ba428fae417cdabd31a0b132a56abd2be61a31fc22c3cba31d0",
+    "sha256": "767d96dfa19ccd7d71bcb9a4ad212cb75466eb609d47215ebd7a3cf442a651ce",
+    "bytes": 76951,
+    "duration_ms": 2750
+  },
+  {
+    "label": "sick",
+    "file": "sick.mp4",
+    "archive": "Adjectives_8of8.zip",
+    "original_path": "Adjectives/98. sick/MVI_9363.MOV",
+    "original_sha256": "3caffa58f9c019069e7be54c2c667154fb12e24d6083663b016094418af7f0d1",
+    "sha256": "5f9cbd1a1c20ac9e885cecefcdae186e0fec6e4db9cc17073044f0def82b8910",
+    "bytes": 101207,
+    "duration_ms": 1830
+  },
+  {
+    "label": "healthy",
+    "file": "healthy.mp4",
+    "archive": "Adjectives_8of8.zip",
+    "original_path": "Adjectives/99. healthy/MVI_9367.MOV",
+    "original_sha256": "8c49a59c239905816062989dd654056948c56399dcddcb976e85c102240e786e",
+    "sha256": "02df191d8698bbade06fd379e3a31f8e5dc550971a3a0eb8439cc3a58d0d0aaa",
+    "bytes": 97736,
+    "duration_ms": 2080
+  },
+  {
+    "label": "weak",
+    "file": "weak.mp4",
+    "archive": "Adjectives_3of8.zip",
+    "original_path": "Adjectives/32. weak/MVI_9818.MOV",
+    "original_sha256": "fb612adf2d98f07551595f220780e5541262dcc2de37e430f20cb1ef229cb46a",
+    "sha256": "68b0357cb5c93b4a5e9ffba46a8c0051cf6a764e3bf48ac631e9beae4ec70887",
+    "bytes": 131211,
+    "duration_ms": 2210
+  },
+  {
+    "label": "cold",
+    "file": "cold.mp4",
+    "archive": "Adjectives_6of8.zip",
+    "original_path": "Adjectives/88. cold/MVI_9331.MOV",
+    "original_sha256": "7b45d2666231557e1de1d56a22d6b9336828909a3d0651e30026781697c422c5",
+    "sha256": "6d9d5bc5bb8edf9d37f380b6cd8a82dd7b691a28a060224499c94c63a3a9eb9c",
+    "bytes": 98331,
+    "duration_ms": 1960
+  },
+  {
+    "label": "hot",
+    "file": "hot.mp4",
+    "archive": "Adjectives_6of8.zip",
+    "original_path": "Adjectives/87. hot/MVI_9248.MOV",
+    "original_sha256": "b572aa0429ec87130e8206dc026ea704c730505cfb4df6d669cb2c36bd22daf4",
+    "sha256": "87bb5ab34df1c252c3127e127cc06b47edf6bbdec6ff7bf0a171f65bbf9ae984",
+    "bytes": 88573,
+    "duration_ms": 2000
+  },
+  {
+    "label": "bathroom",
+    "file": "bathroom.mp4",
+    "archive": "Home_2of4.zip",
+    "original_path": "Home/32. Bathroom/MVI_9025.MP4",
+    "original_sha256": "4ef645ad899abcab6dff0471594928f852d109a48c9229c83db017f7c10c3395",
+    "sha256": "a021933e68f330346fa4337ed8c8f7b1d54726835e100ea1c3ff45419c1f6b49",
+    "bytes": 97373,
+    "duration_ms": 2750
+  },
+  {
+    "label": "family",
+    "file": "family.mp4",
+    "archive": "People_3of5.zip",
+    "original_path": "People/68. Family/MVI_4232.MOV",
+    "original_sha256": "39de370874d764d8909d222b278a50bbc0cd533ec9d12516684fdafce679b5c6",
+    "sha256": "36ee096425e3491f272a15d1fa807cfad9e1e953cbb025f32e7e34242bd37486",
+    "bytes": 98912,
+    "duration_ms": 2040
+  },
+  {
+    "label": "exercise",
+    "file": "exercise.mp4",
+    "archive": "Society_3of3.zip",
+    "original_path": "Society/18. Exercise/MVI_8979.MP4",
+    "original_sha256": "4392ec0750ec8c36361635b550eead44e506dc94556dbabaef4aa3e1e07268f5",
+    "sha256": "176063f64f6cae2277bde1d421921ae2ce3e485933e9beda3b4fdf5461267cba",
+    "bytes": 99874,
+    "duration_ms": 2380
+  },
+  {
+    "label": "doctor",
+    "file": "doctor_alt.mp4",
+    "archive": "Jobs_1of2.zip",
+    "original_path": "Jobs/87. Doctor/MVI_5325.MOV",
+    "original_sha256": "cfdcbb6cd46c234242f2ab0efe34cacf7fc4c169fef7e1c563cb122b9e2a3175",
+    "sha256": "2bfb378f24d2194c629c20a7c6f201d2c2529aaabf7082b37002592b807699ac",
+    "bytes": 74457,
+    "duration_ms": 1920
+  },
+  {
+    "label": "hospital",
+    "file": "hospital_alt.mp4",
+    "archive": "Places_3of4.zip",
+    "original_path": "Places/30. Hospital/MVI_3640.MOV",
+    "original_sha256": "3372f74a43bb52d5435fa93a3b556aad3ed7b9414263a4868ea41f72a349b342",
+    "sha256": "aa4aeb6ed472cd1361de17a771e6ae13ed611ef43f726bddff8f8bd826c6b008",
+    "bytes": 144206,
+    "duration_ms": 2290
+  },
+  {
+    "label": "medicine",
+    "file": "medicine_alt.mp4",
+    "archive": "Society_1of3.zip",
+    "original_path": "Society/3. Medicine/MVI_4805.MOV",
+    "original_sha256": "1fbe7d02df12c786987df4840c68b3ffe553bd8a6259eb2b69f3525f69be7748",
+    "sha256": "6833ce206f22ee549a299f854987a2f734f9b9a71f4ab90f02e441ee88bfe81f",
+    "bytes": 116561,
+    "duration_ms": 2580
+  },
+  {
+    "label": "patient",
+    "file": "patient_alt.mp4",
+    "archive": "Jobs_1of2.zip",
+    "original_path": "Jobs/88. Patient/MVI_5326.MOV",
+    "original_sha256": "a34dd2deef136e73e7220b090cca5eb959620cd61f606c93310a22e64c87f8cb",
+    "sha256": "0960a01a360235cb0bf3504f16ee95c48f1dcce0ed859b982d3a6784f9f8a3ab",
+    "bytes": 86151,
+    "duration_ms": 2250
+  },
+  {
+    "label": "sick",
+    "file": "sick_alt.mp4",
+    "archive": "Adjectives_8of8.zip",
+    "original_path": "Adjectives/98. sick/MVI_5329.MOV",
+    "original_sha256": "c7a4a5c30b70c3d88d32fa49597a2de282e4607e5f176f02c613f49dbc6fc6a1",
+    "sha256": "d392e368c078bbfba4cd471736be602965916b80e49334243eae7dbe5adc1c7e",
+    "bytes": 116349,
+    "duration_ms": 1960
+  }
+]

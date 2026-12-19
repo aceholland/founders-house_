@@ -204,22 +204,29 @@ internal fun compatibleSignExample(previous: List<SignClip>, current: SignClip):
 internal data class LearnedSign(val id: Long, val label: String, val examples: List<SignClip>)
 internal data class SignMatch(val sign: LearnedSign, val distance: Float)
 
-internal fun matchLearnedSign(clip: SignClip, signs: List<LearnedSign>): SignMatch? {
-    if (!clip.valid()) return null
-    data class Candidate(val sign: LearnedSign, val best: Float, val support: Float) {
-        val distance = (best + support) * 0.5f
-    }
-    val ranked = signs.mapNotNull { sign ->
+internal data class LearnedSignCandidate(val sign: LearnedSign, val best: Float, val support: Float) {
+    val distance = (best + support) * 0.5f
+}
+
+internal fun rankLearnedSigns(clip: SignClip, signs: List<LearnedSign>): List<LearnedSignCandidate> {
+    if (!clip.valid()) return emptyList()
+    return signs.mapNotNull { sign ->
         if (sign.examples.size !in SIGN_MIN_EXAMPLES..SIGN_MAX_EXAMPLES) return@mapNotNull null
         val distances = sign.examples.map { signClipDistance(clip, it) }.sorted()
-        Candidate(sign, distances[0], distances[1])
+        LearnedSignCandidate(sign, distances[0], distances[1])
     }.sortedBy { it.distance }
+}
+
+internal fun acceptLearnedSign(ranked: List<LearnedSignCandidate>): SignMatch? {
     val winner = ranked.firstOrNull() ?: return null
     if (winner.best > 0.20f || winner.support > 0.28f || winner.distance > 0.23f) return null
     val runner = ranked.getOrNull(1)
     if (runner != null && runner.distance - winner.distance < 0.075f) return null
     return SignMatch(winner.sign, winner.distance)
 }
+
+internal fun matchLearnedSign(clip: SignClip, signs: List<LearnedSign>): SignMatch? =
+    acceptLearnedSign(rankLearnedSigns(clip, signs))
 
 internal fun signLabelKey(label: String): String = Normalizer.normalize(label, Normalizer.Form.NFKC)
     .trim().trimEnd('.', '!', '?', '।').trimEnd()

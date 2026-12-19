@@ -1,60 +1,117 @@
 package org.guideagent.core
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.speech.tts.TextToSpeech
-import java.util.Locale
+import android.speech.tts.UtteranceProgressListener
 
 class SpeechOutput(context: Context, private val profile: () -> Profile) : FeedbackOutput {
+    private data class SpeechRequest(
+        val event: FeedbackEvent,
+        val explicit: Boolean,
+        val language: String?,
+        val onUnavailable: ((String) -> Unit)?
+    )
+
+    private val main = Handler(Looper.getMainLooper())
+    private var initializationComplete = false
     private var ready = false
-    private var pending: FeedbackEvent? = null
-    private var pendingExplicit = false
+    private var closed = false
+    private var pending: SpeechRequest? = null
     private val tts = TextToSpeech(context.applicationContext) { status ->
-        ready = status == TextToSpeech.SUCCESS
-        pending?.let { speakEvent(it, pendingExplicit) }
+        main.post { initialized(status) }
     }
 
     override fun show(event: FeedbackEvent, interrupt: Boolean) {
-        speakEvent(event, false)
+        speakEvent(SpeechRequest(event, false, null, null))
     }
 
-    fun speakExplicit(event: FeedbackEvent) {
-        speakEvent(event, true)
+    fun announceAssistant(event: FeedbackEvent, language: String? = null, onUnavailable: ((String) -> Unit)? = null) {
+        speakEvent(SpeechRequest(event, false, language, onUnavailable))
     }
 
-    private fun speakEvent(event: FeedbackEvent, explicit: Boolean) {
-        pending = event
-        pendingExplicit = explicit
-        if (!profile().speech && !explicit) {
+    fun speakExplicit(event: FeedbackEvent, language: String? = null, onUnavailable: ((String) -> Unit)? = null) {
+        speakEvent(SpeechRequest(event, true, language, onUnavailable))
+    }
+
+    private fun initialized(status: Int) {
+        if (closed) return
+        initializationComplete = true
+        ready = status == TextToSpeech.SUCCESS
+        if (ready) tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onDone(utteranceId: String?) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { reportSynthesisError(utteranceId) }
+            override fun onError(utteranceId: String?, errorCode: Int) { reportSynthesisError(utteranceId) }
+        })
+        pending?.let(::speakEvent)
+    }
+
+    private fun speakEvent(request: SpeechRequest) {
+        if (closed) return
+        pending = request
+        if (!profile().speech && !request.explicit) {
             clear()
             return
         }
-        if (!ready) return
-        val language = Locale.forLanguageTag(profile().language)
-        val voice = tts.voices.orEmpty().filter { !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features }
-            .firstOrNull { it.locale == language }
-            ?: tts.voices.orEmpty().firstOrNull {
-                !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features && it.locale.language == language.language
-            }
-        if (voice == null || tts.setVoice(voice) != TextToSpeech.SUCCESS) {
-            tts.stop()
+        if (!initializationComplete) return
+        if (!ready) {
+            fail(request, "Offline text-to-speech engine unavailable.")
             return
         }
-        tts.speak(localizeAlert(event, profile().language), TextToSpeech.QUEUE_FLUSH, null, event.key)
+        val language = request.language ?: profile().language
+        val voice = runCatching {
+            chooseOfflineVoice(tts.voices.orEmpty(), language, { it.locale }) {
+                !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+            }
+        }.getOrNull()
+        if (voice == null || runCatching { tts.setVoice(voice) }.getOrNull() != TextToSpeech.SUCCESS) {
+            fail(request, "Offline ${speechLanguageName(language)} voice unavailable. Check Android text-to-speech settings.")
+            return
+        }
+        val chunks = speechChunks(localizeAlert(request.event, language), TextToSpeech.getMaxSpeechInputLength())
+        for ((index, chunk) in chunks.withIndex()) {
+            val utterance = if (chunks.size == 1) request.event.key else "${request.event.key}#chunk-$index"
+            val mode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            if (runCatching { tts.speak(chunk, mode, null, utterance) }.getOrNull() != TextToSpeech.SUCCESS) {
+                fail(request, "Offline ${speechLanguageName(language)} speech could not start. Check Android text-to-speech settings.")
+                return
+            }
+        }
+    }
+
+    private fun reportSynthesisError(utteranceId: String?) {
+        main.post {
+            val request = pending ?: return@post
+            val language = request.language ?: return@post
+            val key = request.event.key
+            if (utteranceId == key || utteranceId?.startsWith("$key#chunk-") == true) {
+                fail(request, "Offline ${speechLanguageName(language)} speech failed. Check Android text-to-speech settings.")
+            }
+        }
+    }
+
+    private fun fail(request: SpeechRequest, message: String) {
+        if (pending !== request) return
+        clear()
+        request.onUnavailable?.invoke(message)
     }
 
     override fun clear() {
         pending = null
-        pendingExplicit = false
         if (ready) tts.stop()
     }
 
     fun cancelAssistantSpeech() {
-        if (pending?.key?.startsWith("assistant:") == true) clear()
+        if (pending?.event?.key?.startsWith("assistant:") == true) clear()
     }
 
     fun close() {
+        closed = true
         clear()
         tts.shutdown()
     }

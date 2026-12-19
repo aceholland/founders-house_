@@ -42,6 +42,17 @@ internal class SignSkeletonView(
         invalidate()
     }
 
+    /** Position a learned clip from an external media clock without starting our own animation. */
+    fun showAt(value: SignClip, progress: Float) {
+        if (clip !== value || startMs != 0L) {
+            stop()
+            clip = value
+            fitClip()
+        }
+        fraction = progress.coerceIn(0f, 1f)
+        invalidate()
+    }
+
     fun stop() {
         generation++
         startMs = 0

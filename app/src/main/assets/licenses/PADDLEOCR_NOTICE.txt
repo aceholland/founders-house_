@@ -1,0 +1,35 @@
+PaddleOCR PP-OCRv5 mobile models and preprocessing reference
+
+Copyright (c) 2020 PaddlePaddle Authors.
+Apache License, Version 2.0. See Apache-2.0.txt in this directory.
+
+Reference code: PaddleOCR at revision 5cf92330404ea5860077b488557bdce2268e980e
+https://github.com/PaddlePaddle/PaddleOCR/tree/5cf92330404ea5860077b488557bdce2268e980e
+The Guide Agent implementation follows preprocessing from ppocr/data/imaug/operators.py,
+ppocr/data/imaug/rec_img_aug.py and CTC decoding from ppocr/postprocess/rec_postprocess.py.
+Its bounded axis-aligned text components adapt the thresholds and unclip ratio from the
+published DB detector configuration and ppocr/postprocess/db_postprocess.py.
+
+All five pretrained ONNX weights and the original inference.yml configurations are
+distributed by PaddlePaddle under Apache-2.0, as specified in their model cards.
+The files are included unchanged under assets/paddleocr using these local names:
+
+detector.onnx, detector.yml
+https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/tree/e6f4fa85f00e168c862bc462aebca69eef9b3d3d
+
+devanagari.onnx, devanagari.yml
+https://huggingface.co/PaddlePaddle/devanagari_PP-OCRv5_mobile_rec_onnx/tree/251aec19e36739540d35e2cc943f6aa7503b98e5
+
+english.onnx, english.yml
+https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/tree/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b
+
+tamil.onnx, tamil.yml
+https://huggingface.co/PaddlePaddle/ta_PP-OCRv5_mobile_rec_onnx/tree/0db89798af0d5218fad9ea7ace0557526e9077f1
+
+telugu.onnx, telugu.yml
+https://huggingface.co/PaddlePaddle/te_PP-OCRv5_mobile_rec_onnx/tree/f1197c83430241c58c64b0952b3a80366d04eeba
+
+The .vocab files are derived from the exact corresponding inference.yml character_dict
+sequences without reordering or normalization. The final space token is appended as
+required by the published CTC decoder. Each file's token count plus the implicit CTC
+blank matches the actual corresponding ONNX output class count.

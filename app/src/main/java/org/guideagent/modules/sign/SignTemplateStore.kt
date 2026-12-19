@@ -135,8 +135,9 @@ internal fun encodeSignTemplates(clips: List<SignClip>): ByteArray {
     return bytes.toByteArray()
 }
 
-internal fun decodeSignTemplates(bytes: ByteArray): List<SignClip>? = runCatching {
+internal fun decodeSignTemplates(bytes: ByteArray, minimumExamples: Int = SIGN_MIN_EXAMPLES): List<SignClip>? = runCatching {
     require(bytes.size in 12..200_000)
+    require(minimumExamples in 1..SIGN_MIN_EXAMPLES)
     DataInputStream(ByteArrayInputStream(bytes)).use { input ->
         fun point() = SignPoint(input.readFloat(), input.readFloat(), input.readFloat())
         fun hand(): SignHand? {
@@ -147,7 +148,7 @@ internal fun decodeSignTemplates(bytes: ByteArray): List<SignClip>? = runCatchin
         }
         require(input.readInt() == 1)
         val count = input.readInt()
-        require(count in SIGN_MIN_EXAMPLES..SIGN_MAX_EXAMPLES)
+        require(count in minimumExamples..SIGN_MAX_EXAMPLES)
         val clips = List(count) {
             val duration = input.readInt()
             val frames = List(SIGN_FRAME_COUNT) {

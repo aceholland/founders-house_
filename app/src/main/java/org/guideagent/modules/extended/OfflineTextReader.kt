@@ -7,22 +7,40 @@ import java.io.File
 import java.text.Normalizer
 
 internal data class OcrLine(val text: String, val confidence: Float, val x: Float, val y: Float)
-internal data class OcrReading(val text: String, val confidence: Int, val lines: List<OcrLine>)
+internal data class OcrReading(
+    val text: String,
+    val confidence: Int,
+    val lines: List<OcrLine>,
+    val engine: String = "Tesseract",
+    val note: String? = null
+)
 
 /**
- * Uses the Apache-licensed Tesseract4Android wrapper and tessdata_fast LSTM models.
- * The working bitmap is borrowed from the camera, and no image is written to storage.
+ * Uses Tesseract4Android/tessdata_fast for default printed text and PaddleOCR
+ * for advanced script recognition. The caller's bitmap stays in memory.
  */
 internal class OfflineTextReader(private val context: Context) {
-    fun read(bitmap: Bitmap, language: String, handwritten: Boolean): OcrReading {
+    private val advancedReader = PaddleOcrReader(context)
+
+    @Synchronized
+    fun read(
+        bitmap: Bitmap,
+        language: String,
+        advanced: Boolean,
+        singleLine: Boolean = false,
+        isCurrent: () -> Boolean = { true }
+    ): OcrReading {
+        if (!isCurrent()) throw java.util.concurrent.CancellationException("Reading cancelled.")
+        if (advanced || PaddleLanguage.required(language)) {
+            return advancedReader.read(bitmap, PaddleLanguage.forLanguage(language), singleLine, isCurrent)
+        }
         val path = prepareModels()
         val api = TessBaseAPI()
         try {
             check(api.init(path.absolutePath, language, TessBaseAPI.OEM_LSTM_ONLY)) {
                 "The offline text reader could not load its language models."
             }
-            api.setPageSegMode(if (handwritten) TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
-                else TessBaseAPI.PageSegMode.PSM_AUTO)
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api.setImage(bitmap)
             val recognized = api.getUTF8Text().orEmpty().trim()
             val confidence = api.meanConfidence().coerceIn(0, 100)
@@ -89,6 +107,15 @@ internal fun ocrPosition(x: Float, y: Float): String {
         else -> "centre"
     }
     return "$vertical $horizontal"
+}
+
+internal fun ocrSpeechLanguage(language: String, text: String): String = when (language) {
+    "hin" -> "hi-IN"
+    "tam" -> "ta-IN"
+    "tel" -> "te-IN"
+    "eng+hin" -> if (text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.DEVANAGARI })
+        "hi-IN" else "en-IN"
+    else -> "en-IN"
 }
 
 /** User-approved text substitutions for repeat OCR errors. No handwriting images or model retraining. */

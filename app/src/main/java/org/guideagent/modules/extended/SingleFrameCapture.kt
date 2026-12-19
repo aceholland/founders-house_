@@ -12,7 +12,8 @@ internal class SingleFrameCapture<T>(
     private val host: ToolActivity,
     private val onBusy: (Boolean) -> Unit,
     private val onResult: (Result<T>) -> Unit,
-    private val analyze: (Bitmap) -> T
+    private val analyze: (Bitmap) -> T,
+    private val discard: (T) -> Unit = {}
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var active: AtomicBoolean? = null
@@ -60,7 +61,10 @@ internal class SingleFrameCapture<T>(
     }
 
     private fun complete(attempt: AtomicBoolean, result: Result<T>) {
-        if (active !== attempt) return
+        if (active !== attempt) {
+            result.getOrNull()?.let(discard)
+            return
+        }
         cancel()
         onResult(result)
     }

@@ -6,10 +6,17 @@ import android.graphics.Rect
 import android.text.InputFilter
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Spinner
+import org.guideagent.modules.sign.CLINIC_SIGN_PROMPTS
 import org.guideagent.modules.sign.LearnedSign
+import org.guideagent.modules.sign.ReferenceSignLibrary
+import org.guideagent.modules.sign.ReferenceSignTemplates
+import org.guideagent.modules.sign.SignRecognitionSource
 import org.guideagent.modules.sign.SIGN_MAX_EXAMPLES
 import org.guideagent.modules.sign.SIGN_MAX_LABEL
 import org.guideagent.modules.sign.SIGN_MAX_PHRASES
@@ -17,7 +24,8 @@ import org.guideagent.modules.sign.SIGN_MIN_EXAMPLES
 import org.guideagent.modules.sign.SignClip
 import org.guideagent.modules.sign.SignTemplateStore
 import org.guideagent.modules.sign.compatibleSignExample
-import org.guideagent.modules.sign.matchLearnedSign
+import org.guideagent.modules.sign.matchSignVocabulary
+import org.guideagent.modules.sign.signLabelKey
 import org.guideagent.modules.sign.validSignLabel
 import org.guideagent.ui.ToolActivity
 
@@ -29,6 +37,9 @@ private class CommunicationPanel(private val host: ToolActivity) {
     private val ui = host.ui
     val view = ui.column()
     private val store = SignTemplateStore(host)
+    private val references = ReferenceSignLibrary.captionIndex(ReferenceSignLibrary.load(host))
+    private val referenceTemplates = ReferenceSignTemplates.load(host)
+    private val referenceKeys = referenceTemplates.map { signLabelKey(it.label) }.toSet()
     private var learned: List<LearnedSign>? = null
     private val examples = mutableListOf<SignClip>()
     private var recording: Recording? = null
@@ -51,8 +62,57 @@ private class CommunicationPanel(private val host: ToolActivity) {
         isSaveEnabled = false
     }
     private val trainingStatus = ui.label("", 18, ui.secondary)
+    private val lessonStatus = ui.label("", 17, ui.secondary)
+    private val referenceVideo = LocalMediaView(host).apply {
+        contentDescription = "Labelled INCLUDE sign reference"
+        setMuted(true)
+        visibility = View.GONE
+    }
+    private val lessonPicker = Spinner(host, Spinner.MODE_DROPDOWN).apply {
+        contentDescription = "Clinic communication teaching prompts"
+        minimumHeight = ui.dp(56)
+        adapter = ArrayAdapter(host, android.R.layout.simple_spinner_item,
+            listOf("Choose a teaching prompt") + CLINIC_SIGN_PROMPTS).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, selected: View?, position: Int, id: Long) {
+                if (position == 0) return
+                val prompt = CLINIC_SIGN_PROMPTS[position - 1]
+                if (examples.isNotEmpty() && signLabelKey(prompt) != signLabelKey(phrase.text.toString())) {
+                    host.status("Save or discard the captured examples before choosing a new prompt.")
+                    setSelection(0)
+                    return
+                }
+                referenceVideo.clear()
+                referenceVideo.visibility = View.GONE
+                phrase.setText(prompt)
+                lessonStatus.text = when (signLabelKey(prompt)) {
+                    in referenceKeys -> "A labelled ISL reference and a recognition template are available."
+                    in references -> "A labelled ISL reference video is available. Teach examples to add recognition."
+                    else -> "Ask a fluent signer to demonstrate this phrase before teaching it."
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+    }
+    private val watchReference = ui.button("Watch reference for this label", false) {
+        val reference = references[signLabelKey(phrase.text.toString())]
+        referenceVideo.clear()
+        if (reference == null) {
+            referenceVideo.visibility = View.GONE
+            lessonStatus.text = "No licensed reference for this label. Ask a fluent signer to demonstrate it."
+        } else {
+            host.stopListening()
+            referenceVideo.visibility = View.VISIBLE
+            lessonStatus.text = "INCLUDE reference for ${reference.label}"
+            referenceVideo.loadAsset(reference.assetPath, onError = {
+                lessonStatus.text = "The reference video could not be played."
+            })
+        }
+    }
     private val teachButton = ui.button("Capture example", true) { startRecording(Recording.TEACH) }
-    private val recognizeButton = ui.button("Recognize a learned sign", true) { startRecording(Recording.RECOGNIZE) }
+    private val recognizeButton = ui.button("Recognize a sign", true) { startRecording(Recording.RECOGNIZE) }
     private val discardButton = ui.button("Discard examples", false) {
         examples.clear()
         showExamples()
@@ -71,6 +131,8 @@ private class CommunicationPanel(private val host: ToolActivity) {
         isSaveEnabled = false
     }
     private val listenButton = ui.button("Listen to a short spoken message", true) {
+        referenceVideo.clear()
+        referenceVideo.visibility = View.GONE
         host.clearResult()
         host.listenTranscript { transcript ->
             incoming.text = transcript
@@ -92,7 +154,16 @@ private class CommunicationPanel(private val host: ToolActivity) {
     init {
         ui.addBlock(view, ui.card(ui.blue, ui.divider).apply {
             addView(ui.label("Signs to text", 23, ui.primary, true))
-            addView(ui.label("Teach your own short sign phrases. Use one signer at a time with the upper body and hands in view. Camera capture begins after a short preparation prompt.", 18, ui.primary))
+            addView(ui.label("Recognize a taught phrase or an available INCLUDE reference sign. Use one signer with the upper body and both hands in view. Camera capture begins after a short preparation prompt.", 18, ui.primary))
+            if (referenceTemplates.isNotEmpty()) {
+                addView(ui.label("INCLUDE reference recognition · ${referenceTemplates.size} labels, ${referenceTemplates.sumOf { it.examples.size }} recordings", 18, ui.primary, true))
+                addView(ui.label(referenceTemplates.joinToString(", ") {
+                    if (it.examples.size > 1) "${it.label} (${it.examples.size})" else it.label
+                }, 16, ui.secondary))
+                addView(ui.label("Reference matching uses isolated recorded signs. Regional variation and unclear captures may be declined. Capture personal examples to improve matching for your signer.", 16, ui.secondary))
+            } else if (references.isNotEmpty()) {
+                addView(ui.label("Reference videos are available. Teach personal examples to recognize a sign.", 16, ui.secondary))
+            }
             addView(preview, LinearLayout.LayoutParams(-1, ui.dp(260)))
             addView(cameraStatus)
             addView(cancelCamera)
@@ -102,7 +173,14 @@ private class CommunicationPanel(private val host: ToolActivity) {
         })
         ui.addBlock(view, ui.card().apply {
             addView(ui.label("Teach a sign phrase", 23, ui.primary, true))
-            addView(ui.label("Capture two or three consistent examples, then save up to $SIGN_MAX_PHRASES phrases on this phone. Saved templates contain normalized hand and body landmarks. Long conversations, facial grammar and unfamiliar signs require other communication methods.", 18, ui.primary))
+            addView(ui.label("Capture two or three consistent examples, then save up to $SIGN_MAX_PHRASES phrases on this phone. Saved templates contain normalized hand and body landmarks. Teach actual signs with a fluent signer.", 18, ui.primary))
+            addView(ui.label("Clinic communication lessons", 20, ui.primary, true))
+            addView(ui.label("Choose a useful communication meaning to practice. Prompts become recognizable only after you teach the sign. Available labelled reference videos can help you practise.", 17, ui.secondary))
+            addView(lessonPicker)
+            addView(watchReference)
+            addView(lessonStatus)
+            addView(referenceVideo, LinearLayout.LayoutParams(-1, ui.dp(230)))
+            if (references.isNotEmpty()) addView(ui.label(ReferenceSignLibrary.CREDIT, 14, ui.secondary))
             addView(phrase)
             addView(trainingStatus)
             addView(teachButton)
@@ -124,6 +202,7 @@ private class CommunicationPanel(private val host: ToolActivity) {
         updateControls()
         host.addCleanup {
             capture.cancel()
+            referenceVideo.clear()
             recording = null
             updateControls()
         }
@@ -142,13 +221,15 @@ private class CommunicationPanel(private val host: ToolActivity) {
                 return
             }
             if (examples.size >= SIGN_MAX_EXAMPLES) return
-        } else if (learned?.isNotEmpty() != true) {
+        } else if (learned?.isNotEmpty() != true && referenceTemplates.isEmpty()) {
             host.status("Teach a sign phrase first.")
             return
         }
         host.withPermission(Manifest.permission.CAMERA) {
             if (capture.running || processing) return@withPermission
             host.clearResult()
+            referenceVideo.clear()
+            referenceVideo.visibility = View.GONE
             host.runtime.cancelAssistantSpeech()
             if (kind == Recording.RECOGNIZE) {
                 matched = null
@@ -190,15 +271,18 @@ private class CommunicationPanel(private val host: ToolActivity) {
         val known = learned.orEmpty()
         processing = true
         updateControls()
-        host.status("Comparing your sign with learned phrases…")
+        host.status("Comparing your sign with taught and reference phrases…")
         Thread({
-            val match = runCatching { matchLearnedSign(clip, known) }.getOrNull()
+            val match = runCatching { matchSignVocabulary(clip, known, referenceTemplates) }.getOrNull()
             host.runOnUiThread {
                 if (host.isDestroyed || host.isFinishing) return@runOnUiThread
                 processing = false
-                matched = match?.sign?.label
-                val message = matched?.let { "Matched learned phrase\n$it" }
-                    ?: "No confident learned phrase matched. Try again with a clear, taught sign."
+                matched = match?.label
+                val message = when (match?.source) {
+                    SignRecognitionSource.PERSONAL -> "Matched taught phrase\n${match.label}"
+                    SignRecognitionSource.INCLUDE -> "Matched INCLUDE reference\n${match.label}\nReview before speaking."
+                    null -> "No confident sign matched. Try again with a clear, taught or reference sign."
+                }
                 matchLabel.text = message
                 host.result(message, speak = false)
                 updateControls()
@@ -221,6 +305,10 @@ private class CommunicationPanel(private val host: ToolActivity) {
                 if (error == null) {
                     examples.clear()
                     phrase.text.clear()
+                    lessonPicker.setSelection(0)
+                    lessonStatus.text = ""
+                    referenceVideo.clear()
+                    referenceVideo.visibility = View.GONE
                     refreshLearned()
                     showExamples()
                     host.result("Saved taught phrase $label.", speak = false)
@@ -278,9 +366,12 @@ private class CommunicationPanel(private val host: ToolActivity) {
             else "Capture example ${minOf(examples.size + 1, SIGN_MAX_EXAMPLES)}"
         teachButton.isEnabled = recording == Recording.TEACH ||
             idle && examples.size < SIGN_MAX_EXAMPLES && (learned?.size ?: SIGN_MAX_PHRASES) < SIGN_MAX_PHRASES
-        recognizeButton.text = if (recording == Recording.RECOGNIZE) "Cancel recognition" else "Recognize a learned sign"
-        recognizeButton.isEnabled = recording == Recording.RECOGNIZE || idle && learned?.isNotEmpty() == true
+        recognizeButton.text = if (recording == Recording.RECOGNIZE) "Cancel recognition" else "Recognize a sign"
+        recognizeButton.isEnabled = recording == Recording.RECOGNIZE ||
+            idle && (learned?.isNotEmpty() == true || referenceTemplates.isNotEmpty())
         phrase.isEnabled = idle
+        lessonPicker.isEnabled = idle
+        watchReference.isEnabled = idle
         discardButton.isEnabled = idle && examples.isNotEmpty()
         saveButton.isEnabled = idle && examples.size >= SIGN_MIN_EXAMPLES
         speakMatch.isEnabled = idle && matched != null

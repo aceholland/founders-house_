@@ -4,14 +4,18 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.guideagent.modules.guide.Direction
+import org.guideagent.modules.guide.SceneObservation
 import org.guideagent.modules.guide.SceneSnapshot
+import org.guideagent.modules.guide.SceneSource
 
 internal data class SavedSighting(
     val id: Long,
     val capturedAt: Long,
     val place: String,
     val summary: String,
-    val note: String
+    val note: String,
+    val snapshot: SceneSnapshot? = null
 ) {
     fun description(): String = sightingDescription(summary, note)
 }
@@ -21,12 +25,16 @@ internal fun sightingDescription(summary: String, note: String): String =
 
 /** Private, separate text-only storage. Saving is disabled until the user opts in. */
 internal class SceneMemoryStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "scene_memory.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "scene_memory.db", null, 2) {
     private val preferences = context.applicationContext.getSharedPreferences("scene_memory", Context.MODE_PRIVATE)
 
     val enabled: Boolean get() = preferences.getBoolean("enabled", false)
 
     fun setEnabled(value: Boolean): Boolean = preferences.edit().putBoolean("enabled", value).commit()
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.setForeignKeyConstraintsEnabled(true)
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -35,13 +43,45 @@ internal class SceneMemoryStore(context: Context) :
                 captured_at INTEGER NOT NULL,
                 place TEXT NOT NULL,
                 summary TEXT NOT NULL,
-                note TEXT NOT NULL
+                note TEXT NOT NULL,
+                source TEXT
             )
         """.trimIndent())
+        createObservations(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Unsupported scene memory schema version")
+        check(oldVersion == 1 && newVersion == 2) { "Unsupported scene memory schema version" }
+        db.execSQL("ALTER TABLE sightings ADD COLUMN source TEXT")
+        createObservations(db)
+        val recovered = db.query("sightings", arrayOf("id", "captured_at", "summary"), null,
+            null, null, null, null).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    parseLegacyScene(cursor.getString(2), cursor.getLong(1))?.let {
+                        add(cursor.getLong(0) to it)
+                    }
+                }
+            }
+        }
+        for ((id, snapshot) in recovered) {
+            db.update("sightings", ContentValues().apply { put("source", snapshot.source.name) },
+                "id = ?", arrayOf(id.toString()))
+            insertObservations(db, id, snapshot)
+        }
+    }
+
+    private fun createObservations(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE sighting_objects (
+                sighting_id INTEGER NOT NULL REFERENCES sightings(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                label TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                metres REAL,
+                PRIMARY KEY(sighting_id, position)
+            )
+        """.trimIndent())
     }
 
     fun save(place: String, snapshot: SceneSnapshot, note: String): Boolean {
@@ -53,8 +93,18 @@ internal class SceneMemoryStore(context: Context) :
             put("place", label)
             put("summary", snapshot.memorySummary())
             put("note", userNote)
+            put("source", snapshot.source.name)
         }
-        return writableDatabase.insert("sightings", null, values) != -1L
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val id = db.insertOrThrow("sightings", null, values)
+            insertObservations(db, id, snapshot)
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun find(query: String = ""): List<SavedSighting> {
@@ -62,21 +112,66 @@ internal class SceneMemoryStore(context: Context) :
         val selection = if (term.isEmpty()) null else
             "instr(lower(place), lower(?)) > 0 OR instr(lower(summary), lower(?)) > 0 OR instr(lower(note), lower(?)) > 0"
         val args = if (term.isEmpty()) null else arrayOf(term, term, term)
-        return readableDatabase.query("sightings", arrayOf("id", "captured_at", "place", "summary", "note"),
-            selection, args, null, null, "captured_at DESC, id DESC", RESULT_LIMIT.toString()).use { cursor ->
+        return selectSightings(selection, args, RESULT_LIMIT)
+    }
+
+    fun latestAtPlace(place: String): SavedSighting? =
+        selectSightings("lower(place) = lower(?)", arrayOf(place.trim()), 1).firstOrNull()
+
+    fun semanticCandidates(): List<SavedSighting> = selectSightings(null, null, SEMANTIC_LIMIT)
+
+    private fun selectSightings(selection: String?, args: Array<String>?, limit: Int): List<SavedSighting> {
+        val db = readableDatabase
+        return db.query("sightings", arrayOf("id", "captured_at", "place", "summary", "note", "source"),
+            selection, args, null, null, "captured_at DESC, id DESC", limit.toString()).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    add(SavedSighting(cursor.getLong(0), cursor.getLong(1), cursor.getString(2),
-                        cursor.getString(3), cursor.getString(4)))
+                    val id = cursor.getLong(0)
+                    val capturedAt = cursor.getLong(1)
+                    val source = SceneSource.entries.firstOrNull { it.name == cursor.getString(5) }
+                    val snapshot = source?.let { kind ->
+                        readObservations(db, id)?.let { SceneSnapshot(capturedAt, kind, it) }
+                    }
+                    add(SavedSighting(id, capturedAt, cursor.getString(2), cursor.getString(3),
+                        cursor.getString(4), snapshot))
                 }
             }
         }
     }
+
+    private fun insertObservations(db: SQLiteDatabase, id: Long, snapshot: SceneSnapshot) {
+        for ((position, seen) in snapshot.objects.withIndex()) {
+            db.insertOrThrow("sighting_objects", null, ContentValues().apply {
+                put("sighting_id", id)
+                put("position", position)
+                put("label", seen.label)
+                put("direction", seen.direction.name)
+                val metres = snapshot.metricDistance(seen)
+                if (metres == null) putNull("metres") else put("metres", metres)
+            })
+        }
+    }
+
+    private fun readObservations(db: SQLiteDatabase, id: Long): List<SceneObservation>? =
+        db.query("sighting_objects", arrayOf("label", "direction", "metres"), "sighting_id = ?",
+            arrayOf(id.toString()), null, null, "position ASC").use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val direction = Direction.entries.firstOrNull { it.name == cursor.getString(1) }
+                        ?: return null
+                    val metres = if (cursor.isNull(2)) null else cursor.getFloat(2)
+                    add(SceneObservation(cursor.getString(0), direction, metres))
+                }
+            }
+        }
 
     fun delete(id: Long): Boolean =
         writableDatabase.delete("sightings", "id = ?", arrayOf(id.toString())) > 0
 
     fun deleteAll() { writableDatabase.delete("sightings", null, null) }
 
-    companion object { const val RESULT_LIMIT = 30 }
+    companion object {
+        const val RESULT_LIMIT = 30
+        const val SEMANTIC_LIMIT = 80
+    }
 }

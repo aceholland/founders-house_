@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /** The private on-device database shared by the profile and assistant request history. */
 internal class AgentDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "guide_agent.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "guide_agent.db", null, 3) {
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -45,11 +45,22 @@ internal class AgentDatabase(context: Context) :
             )
         """.trimIndent())
         createTrustedContact(db)
+        addGuidePreferences(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 1 && newVersion == 2) createTrustedContact(db)
-        else throw SQLiteException("Missing Guide Agent migration from $oldVersion to $newVersion")
+        if (oldVersion !in 1..2 || newVersion != 3)
+            throw SQLiteException("Missing Guide Agent migration from $oldVersion to $newVersion")
+        if (oldVersion == 1) createTrustedContact(db)
+        addGuidePreferences(db)
+    }
+
+    private fun addGuidePreferences(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE profile ADD COLUMN guide_aid TEXT NOT NULL DEFAULT 'ON_FOOT'")
+        db.execSQL("ALTER TABLE profile ADD COLUMN guide_width_cm INTEGER NOT NULL DEFAULT 70")
+        db.execSQL("ALTER TABLE profile ADD COLUMN guide_mount_cm INTEGER NOT NULL DEFAULT 100")
+        db.execSQL("ALTER TABLE profile ADD COLUMN spatial_tones INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE profile ADD COLUMN braille_alerts INTEGER NOT NULL DEFAULT 0")
     }
 
     private fun createTrustedContact(db: SQLiteDatabase) {

@@ -1,5 +1,5 @@
 <resources>
-    <string name="control_description">Guide Agent uses the front camera to move an on-screen pointer and perform your selected smile or head-turn actions. It can also perform explicitly requested home, back and scroll actions from the voice workflow tool. Start and stop control in Guide Agent. Camera images are processed on-device in memory.</string>
+    <string name="control_description">Guide Agent uses the front camera to move an on-screen pointer and perform your selected smile or head-turn actions. A fresh enrolled-voice workflow can navigate or read visible labels in a selected system app. Protected and editable text is excluded. Screen labels and camera images are processed on-device without storage. Start and stop control in Guide Agent.</string>
     <string name="stop_control">Stop control</string>
     <string name="active_mode_label">%1$s (active)</string>
     <string name="slider_value">%1$s — %2$s</string>

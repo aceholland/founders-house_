@@ -116,6 +116,7 @@ internal class ToolCamera(
                 } finally { bitmap.recycle() }
             }
         } catch (_: Exception) { fail("Camera analysis stopped. Start again to retry.") }
+        catch (_: LinkageError) { fail("Offline camera inference is unavailable on this device.") }
     }
 
     private fun fail(message: String) {
@@ -124,7 +125,7 @@ internal class ToolCamera(
         onFailure(message)
     }
 
-    fun close() {
+    fun close(onReleased: () -> Unit = {}) {
         running = false
         runCatching { camera?.close() }
         val released = CountDownLatch(1)
@@ -133,6 +134,7 @@ internal class ToolCamera(
                 runCatching { capture?.close() }
                 runCatching { camera?.close() }
                 runCatching { reader?.close() }
+                onReleased()
             } finally { released.countDown() }
         }
         if (Looper.myLooper() == thread.looper) release()

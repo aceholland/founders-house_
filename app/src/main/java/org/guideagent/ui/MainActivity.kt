@@ -40,6 +40,7 @@ import org.guideagent.core.AssistancePersonalization
 import org.guideagent.core.AssistantInput
 import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.GestureAction
+import org.guideagent.core.GuideAid
 import org.guideagent.core.Haptic
 import org.guideagent.core.Mode
 import org.guideagent.core.ModeRouter
@@ -47,7 +48,12 @@ import org.guideagent.core.Priority
 import org.guideagent.core.Profile
 import org.guideagent.core.localizeAlert
 import org.guideagent.modules.control.ControlService
+import org.guideagent.modules.extended.InlineGuideVoiceDialog
+import org.guideagent.modules.extended.VoiceTemplateStore
+import org.guideagent.modules.extended.GuideRouteHandoff
+import org.guideagent.modules.extended.RouteGuideContext
 import org.guideagent.modules.guide.GuideModule
+import org.guideagent.modules.guide.GuideObjective
 import org.guideagent.modules.sound.SoundModule
 import kotlin.math.roundToInt
 
@@ -68,6 +74,9 @@ class MainActivity : Activity() {
     private lateinit var modeText: TextView
     private lateinit var sensorText: TextView
     private lateinit var alertPanel: LinearLayout
+    private lateinit var guideVoiceButton: Button
+    private lateinit var brailleAlertButton: Button
+    private var inlineGuideVoice: InlineGuideVoiceDialog? = null
     private lateinit var profileSummary: TextView
     private lateinit var speechCheck: CheckBox
     private lateinit var vibrationCheck: CheckBox
@@ -76,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var historyStatus: TextView
     private lateinit var inputSpinner: Spinner
     private lateinit var sensitivitySlider: SeekBar
+    private lateinit var brailleCheck: CheckBox
     private val modeButtons = mutableMapOf<Mode, Button>()
     private var profileUpdate = false
     private var resumed = false
@@ -210,6 +220,14 @@ class MainActivity : Activity() {
         alertPanel.addView(statusHeader)
         alertPanel.addView(alert)
         alertPanel.addView(sensorText)
+        guideVoiceButton = ui.button("Verified guide voice command", false, ::openInlineGuideVoice).apply {
+            visibility = View.GONE
+        }
+        alertPanel.addView(guideVoiceButton)
+        brailleAlertButton = ui.button("Pause and read alert in Braille", false) {
+            openAdditionalTool(AdditionalTool.BRAILLE, AdditionalTool.BRAILLE.request)
+        }.apply { visibility = View.GONE }
+        alertPanel.addView(brailleAlertButton)
         root.addView(alertPanel, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = ui.dp(6)
             bottomMargin = ui.dp(6)
@@ -268,6 +286,14 @@ class MainActivity : Activity() {
         homeFeedbackListener = { event ->
             currentAlert = event
             renderAlert()
+            if (event != null && event.priority >= Priority.WARNING && inlineGuideVoice != null) {
+                main.post {
+                    if (inlineGuideVoice != null) {
+                        inlineGuideVoice?.dismiss()
+                        assistantReply("Verified guide voice request interrupted by a live hazard alert.", speak = false)
+                    }
+                }
+            }
             if (event != null && event.priority >= Priority.WARNING && voiceInProgress()) {
                 main.post {
                     if (voiceInProgress()) {
@@ -356,6 +382,11 @@ class MainActivity : Activity() {
         feedbackCard.addView(speechCheck)
         feedbackCard.addView(vibrationCheck)
         feedbackCard.addView(largeTextCheck)
+        brailleCheck = ui.checkBox("Prepare tactile Braille for current alerts", runtime.profile.brailleAlerts)
+        feedbackCard.addView(brailleCheck)
+        brailleCheck.setOnCheckedChangeListener { _, checked ->
+            if (!profileUpdate && checked != runtime.profile.brailleAlerts) save(runtime.profile.copy(brailleAlerts = checked))
+        }
         val channelListener = android.widget.CompoundButton.OnCheckedChangeListener { button, _ ->
             if (!profileUpdate) {
                 if (!speechCheck.isChecked && !vibrationCheck.isChecked && !largeTextCheck.isChecked) {
@@ -380,6 +411,25 @@ class MainActivity : Activity() {
             save(runtime.profile.copy(sensitivity = it / 100f))
         }
         ui.addBlock(controls, sensitivityCard)
+        ui.addBlock(controls, ui.card(ui.gold).apply {
+            addView(ui.label("Guide travel and clearance", 21, ui.primary, true))
+            addView(ui.label("Mobility aid", 18, ui.primary, true))
+            addSpinner(this, "Mobility aid", GuideAid.entries.map { it.title },
+                GuideAid.entries.indexOf(runtime.profile.guideAid)) { selection ->
+                val aid = GuideAid.entries[selection]
+                if (aid != runtime.profile.guideAid) save(runtime.profile.copy(guideAid = aid))
+            }
+            addSlider(this, "Body or device width", 120, runtime.profile.guideWidthCm - 40,
+                { "${it + 40} cm" }) { save(runtime.profile.copy(guideWidthCm = it + 40)) }
+            addSlider(this, "Phone mount height", 115, runtime.profile.guideMountCm - 45,
+                { "${it + 45} cm" }) { save(runtime.profile.copy(guideMountCm = it + 45)) }
+            addView(ui.label("Set your actual device width and viewing height. The guide adds clearance margins and warns about observed terrain. Keep using your cane or mobility aid.", 16, ui.primary))
+            val spatial = ui.checkBox("Directional stereo tones (headphones optional)", runtime.profile.spatialTones)
+            addView(spatial)
+            spatial.setOnCheckedChangeListener { _, checked ->
+                if (checked != runtime.profile.spatialTones) save(runtime.profile.copy(spatialTones = checked))
+            }
+        })
         ui.addBlock(controls, ui.card().apply {
             addView(ui.label("Hands-free gestures", 21, ui.primary, true))
             addSlider(this, "Gesture size", 70, (runtime.profile.gestureSize * 100).toInt() - 15,
@@ -387,7 +437,8 @@ class MainActivity : Activity() {
             addSlider(this, "Gesture hold time", 13, (runtime.profile.holdMs - 200) / 100,
                 { "${200 + it * 100} ms" }) { save(runtime.profile.copy(holdMs = 200 + it * 100)) }
             val actions = GestureAction.entries
-            val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None", "Open voice workflows")
+            val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None", "Open voice workflows",
+                "Start obstacle Guide", "Start sound alerts", "Open trusted contact")
             addView(ui.label("Smile action", 18, ui.primary, true))
             addSpinner(this, "Smile action", actionLabels, actions.indexOf(runtime.profile.smile)) {
                 save(runtime.profile.copy(smile = actions[it]))
@@ -447,8 +498,27 @@ class MainActivity : Activity() {
         when (val command = request.command) {
             is AssistantCommand.UseTool -> requestMode(command.mode, true)
             is AssistantCommand.OpenAdditional -> openAdditionalTool(command.tool, request.text)
+            is AssistantCommand.GuideHeading -> {
+                guide.setObjective(GuideObjective.Heading(command.direction))
+                if (router.mode != Mode.GUIDE) requestMode(Mode.GUIDE, true)
+                else assistantReply("Looking at the ${command.direction.spoken} corridor. Stop and check each observation.")
+            }
+            is AssistantCommand.GuideTarget -> {
+                guide.setObjective(GuideObjective.Target(command.label))
+                if (router.mode != Mode.GUIDE) requestMode(Mode.GUIDE, true)
+                else assistantReply("Looking for ${command.label}. Keep the phone pointed ahead and stop if there is a hazard.")
+            }
+            AssistantCommand.GuideExplain -> assistantReply(guide.describeGuidance(),
+                repeatAlert = runtime.feedback.current?.priority == Priority.DANGER)
+            AssistantCommand.ClearGuideGoal -> {
+                guide.setObjective(null)
+                assistantReply("Guide goal cleared. Environmental alerts continue when Guide is active.")
+            }
+            AssistantCommand.VerifyGuideVoice -> openInlineGuideVoice()
             AssistantCommand.StartPreferred -> {
-                val preferred = AssistancePersonalization.preferredMode(runtime.profile)
+                val routeContext = RouteGuideContext.snapshot()
+                val preferred = if (routeContext != null) Mode.GUIDE
+                    else AssistancePersonalization.preferredMode(runtime.profile)
                 if (preferred != null) requestMode(preferred, true)
                 else assistantReply(AssistantLanguage.help(runtime.profile))
             }
@@ -550,6 +620,7 @@ class MainActivity : Activity() {
     }
 
     private fun requestMode(mode: Mode, fromAssistant: Boolean) {
+        if (mode != Mode.GUIDE) GuideRouteHandoff.cancelPending()
         cancelInterpretation()
         cancelVoice(false)
         assistantPanel.hideKeyboard()
@@ -586,6 +657,8 @@ class MainActivity : Activity() {
     }
 
     private fun stopActiveMode(fromAssistant: Boolean) {
+        GuideRouteHandoff.cancelPending()
+        inlineGuideVoice?.dismiss()
         cancelInterpretation()
         cancelVoice(false)
         runtime.cancelAssistantSpeech()
@@ -642,6 +715,9 @@ class MainActivity : Activity() {
 
     private fun showMode(mode: Mode) {
         if (!::modeText.isInitialized) return
+        if (::guideVoiceButton.isInitialized) guideVoiceButton.visibility =
+            if (mode == Mode.GUIDE) View.VISIBLE else View.GONE
+        if (mode != Mode.GUIDE) inlineGuideVoice?.dismiss()
         modeButtons.forEach { (key, button) ->
             ui.styleTool(button, key, ui.modeTitle(key), ui.modeDetail(key), key == mode)
         }
@@ -657,6 +733,10 @@ class MainActivity : Activity() {
     private fun renderAlert() {
         if (!::alert.isInitialized || !::router.isInitialized) return
         val event = currentAlert
+        if (::brailleAlertButton.isInitialized) {
+            brailleAlertButton.visibility = if (runtime.profile.brailleAlerts &&
+                (event != null || runtime.braille.mostRecentAlert() != null)) View.VISIBLE else View.GONE
+        }
         val urgent = event?.priority == Priority.DANGER
         val warning = event?.priority == Priority.WARNING
         val fill = when {
@@ -701,6 +781,7 @@ class MainActivity : Activity() {
             speechCheck.isChecked = profile.speech
             vibrationCheck.isChecked = profile.vibration
             largeTextCheck.isChecked = profile.largeText
+            if (::brailleCheck.isInitialized) brailleCheck.isChecked = profile.brailleAlerts
             historyCheck.isChecked = profile.keepRequestHistory
             inputSpinner.setSelection(AssistantInput.entries.indexOf(profile.assistantInput))
             sensitivitySlider.progress = (profile.sensitivity * 100).roundToInt()
@@ -742,6 +823,38 @@ class MainActivity : Activity() {
     }
 
     private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized && (voiceStarting || voiceInput.active)
+
+    private fun openInlineGuideVoice() {
+        if (!resumed || router.mode != Mode.GUIDE) {
+            assistantReply("Start Guide first to use verified voice commands during monitoring.")
+            return
+        }
+        if (runtime.feedback.current?.priority in setOf(Priority.WARNING, Priority.DANGER)) {
+            runtime.repeatCurrentAlert()
+            return
+        }
+        if (!runCatching { VoiceTemplateStore(this).hasTemplate() }.getOrDefault(false)) {
+            assistantReply("Enroll your voice in Voice workflows while stationary, then return to Guide.",
+                actionLabel = "Open voice enrollment", action = {
+                    openAdditionalTool(AdditionalTool.VOICE_WORKFLOW, AdditionalTool.VOICE_WORKFLOW.request)
+                })
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), GUIDE_VOICE_PERMISSION)
+            return
+        }
+        if (inlineGuideVoice != null) return
+        cancelVoice(false)
+        val dialog = InlineGuideVoiceDialog(this, runtime, { request ->
+            if (resumed && router.mode == Mode.GUIDE &&
+                runtime.feedback.current?.priority !in setOf(Priority.WARNING, Priority.DANGER)) {
+                submitAssistantRequest(request, RequestSource.VOICE)
+            }
+        }, { inlineGuideVoice = null })
+        inlineGuideVoice = dialog
+        dialog.show()
+    }
 
     private fun onVoiceTap() {
         if (voiceInProgress()) {
@@ -879,6 +992,12 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (!::router.isInitialized) return
         val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        if (requestCode == GUIDE_VOICE_PERMISSION) {
+            if (granted && resumed && router.mode == Mode.GUIDE) openInlineGuideVoice()
+            else assistantReply(if (granted) "Microphone permission granted. Resume Guide when ready."
+                else "Microphone permission is needed for an enrolled voice request.")
+            return
+        }
         if (requestCode == VOICE_PERMISSION) {
             if (granted) {
                 if (resumed) beginVoice() else pendingVoiceStart = true
@@ -895,6 +1014,7 @@ class MainActivity : Activity() {
         if (granted) {
             if (resumed) activateMode(requested) else pendingStart = requested
         } else {
+            if (requested.mode == Mode.GUIDE) GuideRouteHandoff.cancelPending()
             showSensorStatus("Permission denied. You can grant it from Settings and try again.")
             runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
             if (requested.fromAssistant) assistantReply(phrase("Sensor permission is required to start this mode.",
@@ -923,9 +1043,19 @@ class MainActivity : Activity() {
         if (::router.isInitialized) runtime.takeVerifiedMode()?.let { mode ->
             submitAssistantRequest(AssistantLanguage.prompt(runtime.profile, mode), RequestSource.VOICE)
         }
+        if (::router.isInitialized) runtime.takeVerifiedGuideRequest()?.let { request ->
+            submitAssistantRequest(request, RequestSource.VOICE)
+        }
+        if (::router.isInitialized) runtime.takeGestureRequest()?.let { request ->
+            submitAssistantRequest(request, RequestSource.GESTURE)
+        }
+        if (::router.isInitialized && runtime.takeRouteGuideRequest()) {
+            submitAssistantRequest("start guide", RequestSource.SUGGESTION)
+        }
     }
 
     override fun onPause() {
+        inlineGuideVoice?.dismiss()
         resumed = false
         if (::router.isInitialized) {
             cancelVoice(false)
@@ -956,6 +1086,7 @@ class MainActivity : Activity() {
     companion object {
         private const val MODE_PERMISSION = 20
         private const val VOICE_PERMISSION = 21
+        private const val GUIDE_VOICE_PERMISSION = 22
     }
 }
 

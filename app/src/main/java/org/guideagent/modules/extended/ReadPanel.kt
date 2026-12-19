@@ -15,6 +15,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ImageView
@@ -23,6 +24,7 @@ import android.widget.Spinner
 import org.guideagent.ui.ToolActivity
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 internal fun buildReadPanel(host: ToolActivity): LinearLayout = buildTextScanner(host, false)
 
@@ -30,6 +32,8 @@ internal fun buildKioskPanel(host: ToolActivity): LinearLayout = host.ui.column(
     addView(buildTextScanner(host, true))
     addView(buildPaymentPanel(host))
 }
+
+private data class OcrRequest(val language: String, val advanced: Boolean, val singleLine: Boolean)
 
 private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
     val ui = host.ui
@@ -41,65 +45,121 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
     }
     root.addView(preview, LinearLayout.LayoutParams(-1, ui.dp(220)))
     root.addView(ui.label("Reading language", 19, ui.primary, true))
-    val languageNames = listOf("English", "Hindi", "English and Hindi")
-    val codes = listOf("eng", "hin", "eng+hin")
+    val languageNames = listOf("English", "Hindi", "English and Hindi", "Tamil", "Telugu")
+    val codes = listOf("eng", "hin", "eng+hin", "tam", "tel")
     val language = Spinner(host).apply {
         adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, languageNames)
         minimumHeight = ui.dp(56)
         contentDescription = "OCR language"
-        setSelection(if (host.runtime.profile.language.startsWith("hi")) 2 else 0)
+        setSelection(when (host.runtime.profile.language.substringBefore('-')) {
+            "hi" -> 2
+            "ta" -> 3
+            "te" -> 4
+            else -> 0
+        })
     }
     root.addView(language)
-    val handwriting = ui.checkBox("Handwritten notes (experimental)", false)
-    if (!kiosk) root.addView(handwriting)
+    val advanced = ui.checkBox(if (kiosk) "Use advanced OCR (experimental)"
+        else "Advanced OCR for handwriting and print (experimental)", false)
+    val singleLine = ui.checkBox("Single isolated line (advanced OCR)", false)
+    val modelDescription = ui.label("", 16, ui.secondary).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    root.addView(advanced)
+    root.addView(modelDescription)
+    root.addView(singleLine)
+
+    fun request(): OcrRequest {
+        val code = codes[language.selectedItemPosition.coerceIn(codes.indices)]
+        val useAdvanced = advanced.isChecked || PaddleLanguage.required(code)
+        return OcrRequest(code, useAdvanced, useAdvanced && singleLine.isChecked)
+    }
+    fun updateModelControls() {
+        val selected = request()
+        advanced.visibility = if (PaddleLanguage.required(selected.language)) View.GONE else View.VISIBLE
+        singleLine.visibility = if (selected.advanced) View.VISIBLE else View.GONE
+        if (selected.advanced) {
+            val model = PaddleLanguage.forLanguage(selected.language)
+            val mixed = if (selected.language == "eng+hin") " Switch to English for mainly English text." else ""
+            modelDescription.text = "Experimental offline PaddleOCR ${model.title} recognizer. Select Single isolated line if detection misses one horizontal text line.$mixed"
+        } else modelDescription.text = "Offline Tesseract printed text reader."
+    }
+    language.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = updateModelControls()
+        override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+    }
+    advanced.setOnCheckedChangeListener { _, _ -> updateModelControls() }
+    updateModelControls()
     val extracted = textField(host, "Recognized text. You can edit it.", multiline = true)
     val confidence = ui.label("Capture a page or screen to read it.", 17, ui.secondary)
     val generation = AtomicInteger()
     val capture = AtomicBoolean(false)
+    val requestedReading = AtomicReference(request())
     var running = false
+    var kioskLines = emptyList<OcrLine>()
+    var kioskReadAt = 0L
+    var clearKioskTarget = {}
     val corrections = OcrCorrections(host)
     val reader = OfflineTextReader(host)
 
-    fun displayReading(reading: Result<OcrReading>) {
+    fun displayReading(reading: Result<OcrReading>, readingLanguage: String) {
         reading.fold({ value ->
+            if (kiosk) {
+                kioskLines = value.lines
+                kioskReadAt = SystemClock.elapsedRealtime()
+            }
             val text = if (kiosk) value.text else corrections.apply(value.text)
             extracted.setText(text)
-            confidence.text = host.getString(org.guideagent.R.string.ocr_confidence, value.confidence)
-            val message = if (text.isBlank()) "No readable text found. Adjust the camera and try again."
+            confidence.text = if (value.engine == "Tesseract") host.getString(org.guideagent.R.string.ocr_confidence, value.confidence)
+                else "${value.engine} model confidence ${value.confidence}%"
+            val message = if (text.isBlank()) value.note ?: "No readable text found. Adjust the camera and try again."
                 else if (kiosk) {
                     val positioned = value.lines.filter { it.confidence >= 35f }.joinToString("\n") {
                         "${ocrPosition(it.x, it.y)}: ${it.text}"
                     }
                     if (positioned.isBlank()) text else positioned
                 } else text
-            host.result(message)
-            if (value.confidence < 55 && text.isNotBlank()) {
-                host.status("Low confidence. Verify the recognized text before relying on it.")
+            val speechLanguage = if (text.isNotBlank()) ocrSpeechLanguage(readingLanguage, text) else null
+            host.result(message, speechLanguage = speechLanguage)
+            if (text.isNotBlank()) {
+                val notes = listOfNotNull(value.note,
+                    "Low confidence. Verify the recognized text before relying on it.".takeIf { value.confidence < 55 })
+                if (notes.isNotEmpty()) {
+                    val note = notes.joinToString(" ")
+                    confidence.append("\n$note")
+                    host.status(note)
+                }
             }
         }, {
-            host.status("Text recognition failed. Try another capture or check available storage.")
+            host.status("Text recognition failed. Try a smaller capture or another reading model.")
         })
     }
 
     fun startCamera(captureImmediately: Boolean = false) {
         host.withPermission(Manifest.permission.CAMERA) {
+            kioskLines = emptyList()
+            kioskReadAt = 0L
+            clearKioskTarget()
             val token = generation.incrementAndGet()
             running = true
+            requestedReading.set(request())
             capture.set(captureImmediately)
             val readyAt = SystemClock.uptimeMillis() + 900L
-            val selectedLanguage = codes[language.selectedItemPosition.coerceIn(codes.indices)]
-            val isHandwritten = handwriting.isChecked
+            host.runtime.cancelAssistantSpeech()
             host.clearResult()
             host.status("Point the rear camera towards the text, then capture.")
             host.startCamera(front = false, maxSide = 1440, intervalMs = 250, preview = preview) frame@{ bitmap, now ->
                 if (generation.get() != token || now < readyAt || !capture.compareAndSet(true, false)) return@frame
+                val selected = requestedReading.get()
                 host.status("Reading on-device…")
-                val reading = runCatching { reader.read(bitmap, selectedLanguage, isHandwritten) }
+                val reading = runCatching {
+                    reader.read(bitmap, selected.language, selected.advanced, selected.singleLine) { generation.get() == token }
+                }
                 host.runOnUiThread {
                     if (generation.get() != token || host.isFinishing) return@runOnUiThread
                     running = false
                     host.stopCamera()
-                    displayReading(reading)
+                    displayReading(reading, selected.language)
                 }
             }
         }
@@ -112,6 +172,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
     root.addView(ui.button(if (kiosk) "Read screen now" else "Capture and read", true) {
         if (!running || !host.cameraRunning()) startCamera(captureImmediately = true)
         else {
+            requestedReading.set(request())
             capture.set(true)
             host.status("Capturing the next camera frame.")
         }
@@ -124,24 +185,27 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
         host.status("Camera stopped.")
     })
     root.addView(ui.button("Read a selected image", false) {
+        kioskLines = emptyList()
+        kioskReadAt = 0L
+        clearKioskTarget()
         generation.incrementAndGet()
         capture.set(false)
         running = false
         host.stopCamera()
         host.pickDocument("image/*") { uri ->
             val token = generation.incrementAndGet()
-            val selectedLanguage = codes[language.selectedItemPosition.coerceIn(codes.indices)]
-            val isHandwritten = handwriting.isChecked
+            val selected = request()
+            host.runtime.cancelAssistantSpeech()
             host.clearResult()
             host.status("Reading the local image…")
             Thread({
                 val reading = runCatching {
                     val image = loadOcrImage(host, uri)
-                    try { reader.read(image, selectedLanguage, isHandwritten) }
+                    try { reader.read(image, selected.language, selected.advanced, selected.singleLine) { generation.get() == token } }
                     finally { image.recycle() }
                 }
                 host.runOnUiThread {
-                    if (generation.get() == token && !host.isFinishing && !host.isDestroyed) displayReading(reading)
+                    if (generation.get() == token && !host.isFinishing && !host.isDestroyed) displayReading(reading, selected.language)
                 }
             }, "GuideImageOCR").start()
         }
@@ -150,7 +214,8 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
     root.addView(extracted)
     root.addView(ui.button("Read text aloud", false) {
         val text = extracted.text.toString().trim()
-        if (text.isBlank()) host.status("Capture or enter text first.") else host.speak(text)
+        if (text.isBlank()) host.status("Capture or enter text first.")
+        else host.speak(text, ocrSpeechLanguage(request().language, text))
     })
     root.addView(ui.button("Correct by voice", false) {
         generation.incrementAndGet()
@@ -158,6 +223,45 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
         running = false
         host.listenTranscript { text -> extracted.setText(text) }
     })
+    if (kiosk) {
+        val targetCard = ui.card(ui.roseLight)
+        targetCard.addView(ui.label("Find a screen label", 22, ui.primary, true))
+        targetCard.addView(ui.label("Read the kiosk screen, then enter or dictate the exact text of the desired control. Guide Agent describes its position in the captured view.", 17, ui.primary))
+        val target = textField(host, "Label to find (for example Pay or Confirm)")
+        targetCard.addView(target)
+        val result = ui.label("", 19, ui.primary).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        clearKioskTarget = { result.text = "" }
+        fun locate() {
+            val message = if (kioskReadAt == 0L || SystemClock.elapsedRealtime() - kioskReadAt > 30_000L)
+                "Read the current kiosk screen again. Screen labels can move."
+            else when (val found = findKioskTarget(target.text.toString(), kioskLines)) {
+                is KioskTarget.Located -> {
+                    val position = ocrPosition(found.line.x, found.line.y)
+                    if (found.exact) "Label ${found.line.text}, $position of the captured view. Confirm the control before touching the kiosk."
+                    else "Text line containing ${target.text}, $position of the captured view. Verify the exact control."
+                }
+                is KioskTarget.Ambiguous -> "Several matches. Try a more specific label. " +
+                    found.lines.joinToString(". ") { "${it.text}, ${ocrPosition(it.x, it.y)}" }
+                KioskTarget.Uncertain -> "The label recognition is uncertain. Adjust the camera and capture again."
+                KioskTarget.Missing -> "The requested label was not detected. Check the spelling or capture the current screen."
+            }
+            result.text = message
+            host.speak(message)
+        }
+        targetCard.addView(ui.button("Dictate label to find", false) {
+            host.listenTranscript { transcript -> target.setText(transcript); locate() }
+        })
+        targetCard.addView(ui.button("Locate label in last reading", true, ::locate))
+        targetCard.addView(result)
+        ui.addBlock(root, targetCard)
+        host.addCleanup {
+            kioskLines = emptyList()
+            kioskReadAt = 0L
+            result.text = ""
+        }
+    }
     if (!kiosk) {
         root.addView(ui.button("Save edited text to assistant history", false) {
             val text = extracted.text.toString().trim()

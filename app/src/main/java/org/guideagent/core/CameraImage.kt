@@ -14,6 +14,13 @@ class CameraImage private constructor(val bitmap: Bitmap, private val rotation: 
         else -> x to y
     }
 
+    fun uprightNormalized(rawX: Float, rawY: Float): Pair<Float, Float> = when (rotation) {
+        90 -> (1f - rawY) to rawX
+        180 -> (1f - rawX) to (1f - rawY)
+        270 -> rawY to (1f - rawX)
+        else -> rawX to rawY
+    }
+
     companion object {
         fun fromYuv(image: Image, rotation: Int, maxSide: Int = 320): CameraImage {
             val scale = minOf(1f, maxSide.toFloat() / maxOf(image.width, image.height))

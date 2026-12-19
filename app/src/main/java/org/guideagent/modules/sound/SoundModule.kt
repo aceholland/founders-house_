@@ -98,8 +98,8 @@ class SoundModule(
                     status(when {
                         capture != null -> "Listening now. Make the sound within five seconds."
                         saved == null -> "Listening for built-in sounds. Saved custom sounds are unavailable."
-                        saved.isNotEmpty() -> "Listening for sirens, horns, alarms, doorbells, knocks and your saved sounds."
-                        else -> "Listening for sirens, horns, alarms, doorbells and knocks"
+                        saved.isNotEmpty() -> "Listening for sirens, horns, shouting, alarms, doorbells, knocks and your saved sounds."
+                        else -> "Listening for sirens, horns, shouting, alarms, doorbells and knocks"
                     })
                 }
 

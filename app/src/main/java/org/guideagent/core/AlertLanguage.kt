@@ -7,6 +7,7 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
     val static = mapOf(
         "SIREN" to "पास में सायरन",
         "HORN" to "पास में गाड़ी का हॉर्न",
+        "SHOUT" to "पास में संभवतः कोई चिल्ला रहा है",
         "ALARM" to "अलार्म बज रहा है",
         "DOORBELL" to "दरवाज़े की घंटी",
         "KNOCK" to "दरवाज़े पर दस्तक",
@@ -20,6 +21,18 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
     if (event.key == "collision") {
         val side = direction.entries.firstOrNull { event.message.endsWith(it.key) }?.value ?: "सामने"
         return "रुकिए, $side बाधा"
+    }
+    if (event.key.startsWith("terrain-")) {
+        val parts = event.key.split('-')
+        val terrain = when (parts.getOrNull(1)) {
+            "DROP" -> "संभावित गड्ढा"
+            "RISE" -> "संभावित सीढ़ी या ऊँची सतह"
+            "OVERHEAD" -> "ऊपर बाधा"
+            "STEEP" -> "संभावित तेज़ ढलान"
+            else -> "बाधा"
+        }
+        val side = direction[parts.getOrNull(2)?.lowercase()] ?: "सामने"
+        return if (event.priority == Priority.DANGER) "रुकिए, $side $terrain" else "$side $terrain, रास्ता जाँचिए"
     }
     if (event.key.startsWith("obstacle-")) {
         val parts = event.message.split(", ")
@@ -37,8 +50,9 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
                 "pole" -> "खंभा"
                 else -> "बाधा"
             }
-            val metres = parts[2].substringBefore(' ')
-            return "$label, ${direction[parts[1]] ?: "सामने"}, $metres मीटर"
+            val estimated = event.key.endsWith("-estimated")
+            val metres = parts[2].removePrefix("estimated ").substringBefore(' ')
+            return "$label, ${direction[parts[1]] ?: "सामने"}, ${if (estimated) "अनुमानित " else ""}$metres मीटर"
         }
     }
     return event.message

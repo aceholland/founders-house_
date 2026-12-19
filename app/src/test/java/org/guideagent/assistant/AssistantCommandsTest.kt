@@ -49,6 +49,11 @@ class AssistantCommandsTest {
         assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.VOICE_WORKFLOW),
             AssistantCommands.parse("Register my voice"))
         assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Do not open kiosk help"))
+        assertEquals(AssistantCommand.GuideHeading(org.guideagent.modules.guide.Direction.LEFT),
+            AssistantCommands.parse("Guide me left"))
+        assertEquals(AssistantCommand.GuideTarget("chair"), AssistantCommands.parse("Find a chair"))
+        assertEquals(AssistantCommand.GuideExplain, AssistantCommands.parse("What path can I take?"))
+        assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.STORIES), AssistantCommands.parse("Tell me a story"))
     }
 
     @Test fun feedbackCommandsRespectAtLeastOneEnabledChannel() {

@@ -23,10 +23,21 @@ Push-Location $projectRoot
 try {
     & $gradle :app:testDebugUnitTest :app:assembleDebug @buildArgs @args
     $buildExit = $LASTEXITCODE
-    if ($buildExit -eq 0 -and $externalBuild) {
+    if ($buildExit -eq 0) {
         $apkDirectory = Join-Path $projectRoot 'app\build\outputs\apk\debug'
-        New-Item -ItemType Directory -Force $apkDirectory | Out-Null
-        Copy-Item -LiteralPath (Join-Path $externalBuild 'outputs\apk\debug\app-debug.apk') -Destination $apkDirectory -Force
+        $apk = Join-Path $apkDirectory 'app-debug.apk'
+        if ($externalBuild) {
+            $externalApk = Get-Item -LiteralPath (Join-Path $externalBuild 'outputs\apk\debug\app-debug.apk')
+            $drive = [System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($projectRoot))
+            if ($drive.AvailableFreeSpace -ge ($externalApk.Length + 16MB)) {
+                New-Item -ItemType Directory -Force $apkDirectory | Out-Null
+                Copy-Item -LiteralPath $externalApk.FullName -Destination $apk -Force
+            } else {
+                $apk = $externalApk.FullName
+                Write-Host "Project drive has insufficient free space for a second APK copy."
+            }
+        }
+        Write-Host "Installable debug APK: $apk"
     }
     exit $buildExit
 } finally { Pop-Location }

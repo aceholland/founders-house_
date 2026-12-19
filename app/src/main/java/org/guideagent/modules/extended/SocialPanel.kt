@@ -9,17 +9,25 @@ internal fun buildSocialPanel(host: ToolActivity): LinearLayout = SocialPanel(ho
 private class SocialPanel(private val host: ToolActivity) {
     private val ui = host.ui
     val view = ui.column()
-    private val front = ui.checkBox("Use front camera for practice", false)
+    private val front = ui.checkBox("Use front camera", false)
     private val spoken = ui.checkBox("Speak the cue description", false)
     private val vibrate = ui.checkBox("Vibrate face presence", false).apply {
         isEnabled = host.runtime.hasVibrator()
     }
     private val scanButton = ui.button("Start cue scan", true, ::startScan)
+    private var cueBusy = false
+    private var knownExclusive = false
+    private val knownPeople = KnownPeoplePanel(host, { front.isChecked }) { active ->
+        knownExclusive = active
+        updateCameraControls()
+    }
     private val capture = SingleFrameCapture(
         host,
         onBusy = { busy ->
+            cueBusy = busy
             scanButton.text = if (busy) "Cancel cue scan" else "Start cue scan"
-            front.isEnabled = !busy
+            knownPeople.setCueBusy(busy)
+            updateCameraControls()
             if (busy) {
                 host.clearResult()
                 host.runtime.cancelAssistantSpeech()
@@ -50,10 +58,17 @@ private class SocialPanel(private val host: ToolActivity) {
             else "Vibration unavailable on this phone.", 16, ui.secondary))
         view.addView(scanButton)
         view.addView(ui.label("Each scan ends automatically. Images and cue observations are temporary.", 16, ui.secondary))
+        ui.addBlock(view, knownPeople.view)
         host.addCleanup { host.clearResult() }
     }
 
+    private fun updateCameraControls() {
+        scanButton.isEnabled = !knownExclusive
+        front.isEnabled = !cueBusy && !knownExclusive
+    }
+
     private fun startScan() {
+        if (knownExclusive) return
         if (capture.running) {
             capture.cancel()
             host.result("Cue scan cancelled.", speak = false)

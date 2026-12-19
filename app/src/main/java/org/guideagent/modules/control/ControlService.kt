@@ -7,8 +7,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -18,6 +20,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -43,6 +46,16 @@ class ControlService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
     private var actionSequence = 0
+    private val screenGrant = ScreenReadGrant(SystemClock::elapsedRealtime)
+    private val screenReadTask = Runnable { tryVerifiedScreenRead() }
+    private var screenReadPending = false
+    private var pendingScroll: String? = null
+    private val scrollTask = Runnable {
+        pendingScroll?.let { action ->
+            pendingScroll = null
+            performVoiceNavigation(action)
+        }
+    }
     var active: Boolean = false
         private set
 
@@ -170,9 +183,23 @@ class ControlService : AccessibilityService() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess
             }
+            GestureAction.START_GUIDE, GestureAction.START_SOUND, GestureAction.TRUSTED_CONTACT -> {
+                val request = when (action) {
+                    GestureAction.START_GUIDE -> "start guide"
+                    GestureAction.START_SOUND -> "start sound"
+                    else -> AdditionalTool.CONTACT.request
+                }
+                stopControl()
+                runtime.queueGestureRequest(request)
+                runCatching {
+                    startActivity(Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                }.onFailure { runtime.takeGestureRequest() }.isSuccess
+            }
         }
-        if (action == GestureAction.VOICE_WORKFLOWS) {
-            if (!sent) runtime.announceAssistant("Could not open voice workflows.")
+        if (action in setOf(GestureAction.VOICE_WORKFLOWS, GestureAction.START_GUIDE, GestureAction.START_SOUND,
+                GestureAction.TRUSTED_CONTACT)) {
+            if (!sent) runtime.announceAssistant("Could not open the selected assistance tool.")
             return
         }
         val name = action.name.lowercase().replace('_', ' ')
@@ -188,7 +215,8 @@ class ControlService : AccessibilityService() {
 
     /** Fixed navigation actions, invoked only by the explicit voice workflow screen. */
     internal fun performVoiceNavigation(action: String): Boolean {
-        if (!::runtime.isInitialized || runtime.feedback.current?.priority == Priority.DANGER) return false
+        if (!::runtime.isInitialized || runtime.feedback.current?.priority == Priority.DANGER ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         return when (action) {
             "home", "go home" -> performGlobalAction(GLOBAL_ACTION_HOME)
             "back", "go back" -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -204,6 +232,76 @@ class ControlService : AccessibilityService() {
             }
             else -> false
         }
+    }
+
+    /** Give the foreground verification activity time to finish before the one scroll gesture. */
+    internal fun scheduleVerifiedScroll(action: String): Boolean {
+        if (action !in setOf("scroll down", "scroll up") || !::runtime.isInitialized ||
+            runtime.feedback.current?.priority == Priority.DANGER ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        pendingScroll = action
+        main.removeCallbacks(scrollTask)
+        main.postDelayed(scrollTask, 600)
+        return true
+    }
+
+    private fun cancelPendingScroll() {
+        pendingScroll = null
+        main.removeCallbacks(scrollTask)
+    }
+
+    internal fun prepareVerifiedScreenRead(targetPackage: String): Boolean {
+        if (!::runtime.isInitialized || runtime.feedback.current?.priority == Priority.DANGER ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        val info = runCatching { packageManager.getApplicationInfo(targetPackage, 0) }.getOrNull() ?: return false
+        if (targetPackage == packageName || info.flags and
+            (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) return false
+        screenGrant.issue(targetPackage)
+        screenReadPending = true
+        main.removeCallbacks(screenReadTask)
+        main.postDelayed(screenReadTask, 700)
+        return true
+    }
+
+    internal fun cancelScreenRead() {
+        screenReadPending = false
+        screenGrant.clear()
+        main.removeCallbacks(screenReadTask)
+    }
+
+    private fun tryVerifiedScreenRead() {
+        val target = screenGrant.pending()
+        if (target == null) {
+            if (screenReadPending) {
+                cancelScreenRead()
+                runtime.speakExplicit("The selected system screen could not be read in time.")
+            }
+            return
+        }
+        if (runtime.feedback.current?.priority == Priority.DANGER ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            cancelScreenRead()
+            return
+        }
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+        if (root == null) {
+            main.postDelayed(screenReadTask, 400)
+            return
+        }
+        try {
+            val activePackage = root.packageName?.toString()
+            if (activePackage != target) {
+                main.postDelayed(screenReadTask, 400)
+                return
+            }
+            if (!screenGrant.consume(target)) return
+            screenReadPending = false
+            main.removeCallbacks(screenReadTask)
+            val labels = runCatching { readVisibleSystemLabels(root) }.getOrDefault(emptyList())
+            val message = if (labels.isEmpty()) "No readable system screen labels are available."
+                else "Visible controls and labels. ${labels.joinToString(". ")}."
+            runtime.speakExplicit(message)
+        } finally { recycleScreenNode(root) }
     }
 
     fun stopControl() {
@@ -227,14 +325,28 @@ class ControlService : AccessibilityService() {
         return START_NOT_STICKY
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-    override fun onInterrupt() = stopControl()
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val target = screenGrant.pending() ?: return
+        if (event?.packageName?.toString() == target) {
+            main.removeCallbacks(screenReadTask)
+            main.postDelayed(screenReadTask, 400)
+        }
+    }
+    override fun onInterrupt() {
+        cancelScreenRead()
+        cancelPendingScroll()
+        stopControl()
+    }
     override fun onUnbind(intent: Intent?): Boolean {
+        cancelScreenRead()
+        cancelPendingScroll()
         stopControl()
         if (instance === this) serviceReference = null
         return super.onUnbind(intent)
     }
     override fun onDestroy() {
+        cancelScreenRead()
+        cancelPendingScroll()
         stopControl()
         if (instance === this) serviceReference = null
         super.onDestroy()

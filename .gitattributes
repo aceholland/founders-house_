@@ -1,0 +1,4 @@
+# Preserve the exact bytes covered by the offline asset checksums.
+app/src/main/assets/paddleocr/*.vocab -text
+app/src/main/assets/paddleocr/*.yml -text
+app/src/main/assets/sign_reference/*.json -text

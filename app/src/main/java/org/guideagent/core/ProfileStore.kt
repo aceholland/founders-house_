@@ -35,7 +35,12 @@ class ProfileStore internal constructor(
                 it.name in cursor.string("assistance_needs").split(',')
             }.toSet(),
             assistantInput = input(cursor.string("assistant_input")),
-            keepRequestHistory = cursor.flag("history_enabled")
+            keepRequestHistory = cursor.flag("history_enabled"),
+            guideAid = GuideAid.entries.firstOrNull { it.name == cursor.string("guide_aid") } ?: GuideAid.ON_FOOT,
+            guideWidthCm = cursor.getInt(cursor.getColumnIndexOrThrow("guide_width_cm")).coerceIn(40, 160),
+            guideMountCm = cursor.getInt(cursor.getColumnIndexOrThrow("guide_mount_cm")).coerceIn(45, 160),
+            spatialTones = cursor.flag("spatial_tones"),
+            brailleAlerts = cursor.flag("braille_alerts")
         )
     }
 
@@ -103,6 +108,11 @@ class ProfileStore internal constructor(
         put("assistance_needs", profile.assistanceNeeds.joinToString(",") { it.name })
         put("assistant_input", profile.assistantInput.name)
         put("history_enabled", profile.keepRequestHistory)
+        put("guide_aid", profile.guideAid.name)
+        put("guide_width_cm", profile.guideWidthCm)
+        put("guide_mount_cm", profile.guideMountCm)
+        put("spatial_tones", profile.spatialTones)
+        put("braille_alerts", profile.brailleAlerts)
     }
 
     private fun Cursor.string(column: String) = getString(getColumnIndexOrThrow(column))

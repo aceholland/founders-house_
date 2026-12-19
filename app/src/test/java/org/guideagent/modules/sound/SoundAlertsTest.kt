@@ -25,5 +25,15 @@ class SoundAlertsTest {
         assertTrue(SoundAlerts().classify(quietKnock, 0f, 0).isEmpty())
         assertEquals(Haptic.KNOCK, SoundAlerts().classify(quietKnock, 1f, 0).single().haptic)
     }
+
+    @Test fun shoutRequiresStrongDistinctEvidence() {
+        val alerts = SoundAlerts()
+        val sounds = mapOf("Shout" to 0.83f)
+        assertTrue(alerts.classify(sounds, 0.5f, 0).isEmpty())
+        val alert = alerts.classify(sounds, 0.5f, 500).single()
+        assertEquals(Haptic.SHOUT, alert.haptic)
+        assertEquals(org.guideagent.core.Priority.WARNING, alert.priority)
+        assertTrue(alerts.classify(sounds + ("Hubbub, speech noise, speech babble" to 0.8f), 0.5f, 3000).isEmpty())
+    }
 }
 

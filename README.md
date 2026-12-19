@@ -1,6 +1,6 @@
 # Guide Agent
 
-Guide Agent 0.8.0 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
+Guide Agent 0.8.1 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
 
 The [checkpoint tracker](docs/checkpoints.md) maps each item in the supplied build document to its implementation, measurements and remaining field work. Follow the [airplane-mode demo](docs/demo_script.md) to reproduce the shared route and classroom examples.
 
@@ -23,12 +23,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 To build a smaller APK for a modern ARM64 Android phone, append `-PguideAgentAbi=arm64-v8a` to the build command. The default multi-ABI debug APK targets ARM64, ARMv7 and 32-bit x86, the three architectures supplied by the pinned MediaPipe Tasks native libraries. An emulator needs one of these supported architectures. The development-machine script prints the output location and will keep the APK on the build drive if the project drive has insufficient space.
 
-Both 0.8.0 demo APKs passed signature verification and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
+Both 0.8.1 demo APKs passed signature verification and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
 
 | APK | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `guide-agent-0.8.0-arm64.apk` | 212,356,554 | `c53f57c56bc1cb1878755d6f8a99d5fb75cc8725be96e2db8390c8c29f26408d` |
-| `guide-agent-0.8.0-universal.apk` | 332,330,581 | `0a6f5605134a360e37a4194c9a3f2e0e5b9b8cf584cd0a697dd94c0eab7cd046` |
+| `guide-agent-0.8.1-arm64.apk` | 211,987,402 | `0f586c275088997ddd76d086fcea1e9764d6091f3f1853cb390534e9060d878e` |
+| `guide-agent-0.8.1-universal.apk` | 332,330,577 | `8b258f69807c79e4e285996fae1704a08364f9cc97f83e1abfb86e6db64121a1` |
 
 Build-time dependencies require connectivity initially. Gradle verifies 64 model, language, configuration, reference, lesson and map assets by SHA-256. These include 30 authentic ISL videos and Curbcut's released surface model. The merged APK omits Android network permissions and MediaPipe's optional remote diagnostic transport components. Vosk unpacks its bundled model archives into private storage during first use.
 
@@ -40,7 +40,7 @@ With a supported, unlocked Android test device connected and dependencies alread
 .\gradlew.bat :app:connectedDebugAndroidTest --offline
 ```
 
-To include the cross-app autofill test, use a dedicated emulator. Install Guide Agent, select it as the preferred autofill service in Android Settings and append `-Pandroid.testInstrumentationRunnerArguments.runProviderAutofill=true` to the test command. Restore the previous autofill service afterward. The external practice form ships in the test APK.
+Two tests require a dedicated emulator. For the camera test, enable Guide Agent's camera permission and append `-Pandroid.testInstrumentationRunnerArguments.runGuideCamera=true` to the test command. For cross-app autofill, select Guide Agent as the preferred autofill service in Android Settings and append `-Pandroid.testInstrumentationRunnerArguments.runProviderAutofill=true`. Restore the previous autofill service afterward. The external practice form ships in the test APK.
 
 See the [airplane-mode demo script](docs/demo_script.md) and [ARCore supported devices](https://developers.google.com/ar/devices).
 
@@ -78,10 +78,11 @@ Additional local stores retain user-confirmed object/scene summaries and revisit
 
 ## Visual and mobility guide brain
 
-The live Guide combines geometry, perception, temporal checks and shared route context in the same feature for walking, support-cane/crutches, walker, manual-wheelchair and powered-wheelchair profiles.
+Say or type **Start guide dog**, or select the yellow **Guide** card in **Modes & settings**. The live Guide combines camera observations, depth, movement and any active route for walking, support-cane/crutches, walker, manual-wheelchair and powered-wheelchair profiles.
 
 - **Perception:** EfficientDet Lite0 recognizes obstacles. Fresh ARCore metric depth supplies measured distance, and Google Project Guideline's original Apache-2.0 depth model supplies relative inverse depth on ordinary cameras. The model can estimate metric distances when adequate ARCore tracking landmarks calibrate a timely frame. A bounded independent depth worker keeps slow neural predictions from holding up detector advisories. Uncalibrated output ranks objects without metres.
 - **Guide logic:** The phone evaluates the ground and swept user/device width in left, ahead and right corridors. It adjusts the observation horizon and STOP threshold using observed movement, selected mobility aid, width and mount height. Coherent observations and hazard override account for possible steps, drop-offs, steep surfaces and overhead obstacles.
+- **When evidence conflicts:** If Guide sees a chair but cannot measure its distance, it can say “Chair, left, distance unavailable” and withhold opening cues wherever the chair overlaps the image. A confirmed drop in the forward or requested corridor triggers STOP. Guide requires a currently tracked floor surface under the phone before describing a corridor as having observed clearance.
 - **Interaction:** Ask about the current path and look for supported objects or possible terrain/openings. The highest-risk alert wins, with distance bands, directional speech, vibration and optional stereo tones. Possible alternative-direction cues are withheld where clearance evidence is insufficient.
 - **Mapped route:** Import local OpenStreetMap XML or OpenSidewalks/GeoJSON data, choose a mobility profile and route, then select **Start Guide with this route**. The foreground GPS session estimates progress and mapped segment/turn context while the camera detects hazards. GPS validity and junction checks suspend unreliable guidance. User-confirmed local accessibility reports can contribute information to both planning and live Guide.
 
@@ -135,7 +136,8 @@ Camera and microphone sessions are explicit and offline. Guide and Sound pause o
 
 ## Verification and known limitations
 
-- Version 0.8 passed **204 JVM tests across 51 classes and 11 Android integration tests**. The Android 14 emulator had airplane mode enabled and Wi-Fi off. Lint reported zero errors and 96 warnings. Both APKs contained all 64 pinned assets with matching checksums.
+- Version 0.8.1 passed **211 JVM tests across 52 classes and 12 Android integration tests**. The Android 14 emulator had airplane mode enabled and Wi-Fi off. Lint reported zero errors and 96 warnings. Both APKs contained all 64 pinned assets with matching checksums.
+- The Guide camera test started monitoring from the main screen, observed a detector-processed camera frame and stopped through the Stop button. That camera-only frame reported 880 ms on the ARM64-translating emulator. This is one in-app processing measurement. End-to-end warning latency, sustained frame rate, actual drop detection and the tracked floor checks still require a physical depth-capable phone. Seven new JVM tests exercised simulated mixed-depth observations, drop confirmation, stale frames and competing hazards.
 - New Android tests read a generated hospital kiosk sign with Tesseract and located “Patient registration” at middle right, opened the form, exercised draft editing and local export, and checked a revised payment practice amount. A separate test armed a synthetic contact handoff, selected Guide Agent’s suggestion through Android’s autofill UI and checked all three values in a separate practice app. Real speaker verification and provider acceptance still need field tests.
 - The Android checks exercised Curbcut inference on eight reference windows, corroboration across isolated stores, advance hazard warnings, closure handling, classroom sign playback, the map screen, scene database migration/indexing/deletion, and switching between language and vision inference. On the Bengaluru map, 300 directed reachability comparisons agreed with an independent flood fill. Another 300 ran on synthetic geometry. These tests use model inputs and map data. Wheelchair trips and phone sensor timing require separate field trials.
 - An Android 14 emulator in airplane mode with Wi-Fi off installed version 0.6.0 over 0.5.0. It retained the vision profile and previous 75% sensitivity setting. The ARM64 package ran through the emulator's ARM64 translation layer. The camera-only Guide loaded EfficientDet and the LiteRT depth runtime, continued detector processing during a slow depth warm-up, and the depth model eventually returned a usable finite prediction. The translated detector displayed processing above 500 ms and the slow depth result missed the frame deadline. MediaPipe's remote backend was unregistered, the merged packages contained no Android network permission, and the final test started no diagnostic upload job. This emulator uses ARM64 translation; physical phone performance remains unmeasured.

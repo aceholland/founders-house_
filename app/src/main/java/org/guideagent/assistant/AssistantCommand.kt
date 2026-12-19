@@ -52,7 +52,7 @@ object AssistantCommands {
             "face gesture", "facial gestures", "face", "smile", "mobility")
     )
     private val toolNames = mapOf(
-        Mode.GUIDE to setOf("guide", "guide mode", "obstacle detection", "vision assistance", "गाइड मोड",
+        Mode.GUIDE to setOf("guide", "guide mode", "guide dog", "guide dog mode", "obstacle detection", "vision assistance", "गाइड मोड",
             "सामने क्या है", "रास्ता बताओ", "बाधाएं बताओ"),
         Mode.SOUND to setOf("sound", "sound mode", "sound alerts", "hearing assistance", "साउंड मोड",
             "आवाज सुनो", "आवाज़ सुनो", "हॉर्न सुनो", "सायरन सुनो"),
@@ -82,8 +82,8 @@ object AssistantCommands {
             return AssistantCommand.Personalize
         }
         if (isNegated(text)) return AssistantCommand.Clarify
-        if (Regex("^(?:stop|pause|cancel|end)(?: (?:the |my |all )?(?:everything|assistance|monitoring|mode|guide(?: mode)?|sound(?: mode)?|control(?: mode)?|listening(?: for sounds)?|detecting obstacles|camera|microphone))?$").matches(text) ||
-            text in setOf("turn off all modes", "turn off guide mode", "turn off sound mode", "turn off control mode", "turn off the camera", "turn off the microphone",
+        if (Regex("^(?:stop|pause|cancel|end)(?: (?:the |my |all )?(?:everything|assistance|monitoring|mode|guide(?: dog)?(?: mode)?|sound(?: mode)?|control(?: mode)?|listening(?: for sounds)?|detecting obstacles|camera|microphone))?$").matches(text) ||
+            text in setOf("turn off all modes", "turn off guide mode", "turn off guide dog", "turn off guide dog mode", "turn off sound mode", "turn off control mode", "turn off the camera", "turn off the microphone",
                 "रुको", "रुकिए", "बंद करो", "बंद करें", "सहायता बंद करो")) return AssistantCommand.Stop
 
         if (text in setOf("help", "help me", "hello", "hi", "what can you do", "how can you help me",

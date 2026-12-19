@@ -38,7 +38,7 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
         val side = direction[parts.getOrNull(2)?.lowercase()] ?: "सामने"
         return if (event.priority == Priority.DANGER) "रुकिए, $side $terrain" else "$side $terrain, रास्ता जाँचिए"
     }
-    if (event.key.startsWith("obstacle-")) {
+    if (event.key.startsWith("obstacle-") || event.key.startsWith("relative-")) {
         val parts = event.message.split(", ")
         if (parts.size == 3) {
             val label = when (parts[0].lowercase()) {
@@ -55,6 +55,9 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
                 else -> "बाधा"
             }
             val estimated = event.key.endsWith("-estimated")
+            if (event.key.startsWith("relative-")) {
+                return "$label, ${direction[parts[1]] ?: "सामने"}, दूरी पता नहीं चल रही। रास्ता जाँचिए।"
+            }
             val metres = parts[2].removePrefix("estimated ").substringBefore(' ')
             return "$label, ${direction[parts[1]] ?: "सामने"}, ${if (estimated) "अनुमानित " else ""}$metres मीटर"
         }

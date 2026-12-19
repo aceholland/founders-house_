@@ -15,8 +15,8 @@ android {
         minSdk = 26
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 9
+        versionName = "0.8.1"
         // The pinned MediaPipe vision and text native libraries share these three supported ABIs.
         val supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86")
         val selectedAbi = providers.gradleProperty("guideAgentAbi").orNull

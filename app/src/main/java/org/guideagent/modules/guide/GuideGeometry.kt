@@ -34,9 +34,13 @@ internal enum class TerrainKind(val wording: String) {
 internal data class TerrainHazard(val kind: TerrainKind, val direction: Direction, val distance: Float)
 internal data class CorridorAssessment(
     val direction: Direction,
-    val hazard: TerrainHazard?,
-    val observedGround: Boolean
-)
+    val hazards: List<TerrainHazard>,
+    val observedGround: Boolean,
+    val containsUnrangedDetection: Boolean = false
+) {
+    val hazard = hazards.minByOrNull { it.distance - if (it.kind == TerrainKind.DROP) 0.25f else 0f }
+    val hasClearanceEvidence get() = observedGround && hazards.isEmpty() && !containsUnrangedDetection
+}
 
 internal data class GuideAssessment(
     val corridors: List<CorridorAssessment>,
@@ -47,7 +51,7 @@ internal data class GuideAssessment(
 ) {
     fun optionsSummary(): String {
         if (hazardEvent?.priority == Priority.DANGER) return hazardEvent.message
-        val options = corridors.filter { it.hazard == null && it.observedGround }.map { it.direction.spoken }
+        val options = corridors.filter { it.hasClearanceEvidence }.map { it.direction.spoken }
         if (requestedDirection != null && requestedDirection.spoken !in options) {
             return "The requested ${requestedDirection.spoken} direction has insufficient clearance evidence. Stop and check."
         }
@@ -65,35 +69,35 @@ internal data class GuideAssessment(
 internal class GuideGeometry {
     private var lastAlternative: Direction? = null
     private var alternativeFrames = 0
-    private var lastDrop = false
-    private var dropFrames = 0
+    private var previousDrops: Map<Direction, Float> = emptyMap()
+    private var previousObservationAt: Long? = null
 
     fun reset() {
         lastAlternative = null
         alternativeFrames = 0
-        lastDrop = false
-        dropFrames = 0
+        previousDrops = emptyMap()
+        previousObservationAt = null
     }
 
     fun assess(points: List<GroundPoint>, floorKnown: Boolean, envelope: MobilityEnvelope,
-               intent: Direction? = null): GuideAssessment {
+               intent: Direction? = null, observedAtMillis: Long = System.nanoTime() / 1_000_000L,
+               unresolvedDirections: Set<Direction> = emptySet()): GuideAssessment {
         val valid = points.filter { it.lateral.isFinite() && it.forward.isFinite() &&
             it.height.isFinite() && it.forward in 0.15f..4f }
-        val corridors = Direction.entries.map { assessCorridor(valid, floorKnown, envelope, it) }
-        val centre = corridors.first { it.direction == Direction.AHEAD }
-        val requested = intent?.let { target -> corridors.first { it.direction == target } }
-        val central = centre.hazard
-        val candidate = requested?.hazard
-        // Never downgrade a hazard in front simply because a side direction was requested.
-        val blocking = listOfNotNull(central, candidate).minByOrNull {
-            it.distance - if (it.kind == TerrainKind.DROP) 0.25f else 0f
+        val corridors = Direction.entries.map { direction ->
+            val corridor = assessCorridor(valid, floorKnown, envelope, direction)
+            if (direction in unresolvedDirections) corridor.copy(containsUnrangedDetection = true) else corridor
         }
-        val dropObserved = blocking?.kind == TerrainKind.DROP
-        dropFrames = if (dropObserved) { if (lastDrop) dropFrames + 1 else 1 } else 0
-        lastDrop = dropObserved
-        val confirmed = blocking?.takeIf { it.kind != TerrainKind.DROP || dropFrames >= 2 || it.distance <= 0.70f }
+        val centre = corridors.first { it.direction == Direction.AHEAD }
+        val confirmedDrops = confirmDrops(corridors, observedAtMillis, envelope.speedMetresPerSecond)
+        val confirmed = corridors.asSequence()
+            .filter { it.direction == Direction.AHEAD || it.direction == intent }
+            .flatMap { it.hazards }
+            .filter { it.kind != TerrainKind.DROP || it.direction in confirmedDrops }
+            .maxWithOrNull(compareBy<TerrainHazard> { it.kind == TerrainKind.DROP }
+                .thenBy { -it.distance }.thenBy { it.direction == Direction.AHEAD })
         val event = confirmed?.let { hazardEvent(it, envelope) }
-        val sides = corridors.filter { it.direction != Direction.AHEAD && it.hazard == null && it.observedGround }
+        val sides = corridors.filter { it.direction != Direction.AHEAD && it.hasClearanceEvidence }
         val alternative = when {
             centre.hazard == null -> null
             intent != null && intent != Direction.AHEAD -> sides.firstOrNull { it.direction == intent }?.direction
@@ -105,6 +109,27 @@ internal class GuideGeometry {
         return GuideAssessment(corridors, event, alternative?.takeIf {
             alternativeFrames >= 3 && event?.priority != Priority.DANGER
         }, intent, confirmed)
+    }
+
+    private fun confirmDrops(corridors: List<CorridorAssessment>, observedAtMillis: Long, speed: Float): Set<Direction> {
+        val drops = corridors.mapNotNull { corridor ->
+            corridor.hazards.firstOrNull { it.kind == TerrainKind.DROP }?.let { it.direction to it.distance }
+        }.toMap()
+        val previousAt = previousObservationAt
+        val elapsed = previousAt?.let { observedAtMillis - it } ?: 0L
+        // Allow sampling variation and the distance this user could have moved between captures.
+        val confirmed = drops.filter { (direction, distance) ->
+            val previous = previousDrops[direction]
+            distance <= 0.70f || (previous != null && elapsed in 1L..500L &&
+                abs(distance - previous) <= 0.30f + speed.coerceIn(0f, 2f) * elapsed / 1000f)
+        }.keys
+        if (previousAt == null || observedAtMillis > previousAt) {
+            previousObservationAt = observedAtMillis
+            previousDrops = drops
+        } else {
+            previousDrops = emptyMap()
+        }
+        return confirmed
     }
 
     private fun assessCorridor(points: List<GroundPoint>, floorKnown: Boolean,
@@ -120,7 +145,7 @@ internal class GuideGeometry {
         val candidates = points.map { p ->
             p.copy(lateral = p.lateral * c - p.forward * s, forward = p.forward * c + p.lateral * s)
         }.filter { abs(it.lateral) <= half && it.forward in 0.20f..envelope.horizon }
-        if (candidates.isEmpty()) return CorridorAssessment(direction, null, false)
+        if (candidates.isEmpty()) return CorridorAssessment(direction, emptyList(), false)
         val aid = envelope.aid
         val clusters = mutableMapOf<TerrainKind, MutableList<GroundPoint>>()
         fun add(kind: TerrainKind, point: GroundPoint) {
@@ -149,13 +174,12 @@ internal class GuideGeometry {
             val sorted = group.map { it.forward }.sorted()
             if (sorted.size < 2) null else TerrainHazard(kind, direction, sorted[1])
         }.toMutableList().apply { slope?.let { add(TerrainHazard(TerrainKind.STEEP, direction, it)) } }
-        val hazard = blocked.minByOrNull { it.distance - if (it.kind == TerrainKind.DROP) 0.25f else 0f }
         val near = ground.count { it.forward < envelope.horizon * 0.60f }
         val far = ground.count { it.forward >= envelope.horizon * 0.60f }
         val observed = floorKnown && ground.size >= 7 && near >= 2 && far >= 2 &&
             ground.any { it.lateral < -half * 0.45f } && ground.any { it.lateral > half * 0.45f } &&
             ground.any { abs(it.lateral) < half * 0.25f }
-        return CorridorAssessment(direction, hazard, observed)
+        return CorridorAssessment(direction, blocked, observed)
     }
 
     private fun steepSurface(points: List<GroundPoint>, limit: Float): Float? {
@@ -173,13 +197,19 @@ internal class GuideGeometry {
     }
 
     private fun hazardEvent(hazard: TerrainHazard, envelope: MobilityEnvelope): FeedbackEvent {
-        val urgent = hazard.distance <= envelope.stopRange
+        val drop = hazard.kind == TerrainKind.DROP
+        val urgent = drop || hazard.distance <= envelope.stopRange
         val band = (kotlin.math.round(hazard.distance * 2f) / 2f).coerceAtLeast(0.5f)
         val range = if (band == 1f) "1 metre" else "${if (band % 1f == 0f) band.toInt() else band} metres"
         val message = if (urgent) "STOP, ${hazard.kind.wording} ${hazard.direction.spoken}"
             else "${hazard.kind.wording.replaceFirstChar { it.uppercase() }}, ${hazard.direction.spoken}, $range"
+        val baseRisk = when {
+            drop -> 200f
+            urgent -> 90f
+            else -> 4f
+        }
         return FeedbackEvent("terrain-${hazard.kind}-${hazard.direction}", if (urgent) Priority.DANGER else Priority.WARNING,
-            message, (if (urgent) 90f else 4f) + 1f / hazard.distance.coerceAtLeast(0.2f),
+            message, baseRisk + 1f / hazard.distance.coerceAtLeast(0.2f),
             if (urgent) Haptic.STOP else Haptic.NEAR, hazard.direction.pan)
     }
 }

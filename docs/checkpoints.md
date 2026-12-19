@@ -1,4 +1,4 @@
-# Build checkpoints for Guide Agent 0.8.0
+# Build checkpoints for Guide Agent 0.8.1
 
 This tracks the numbered checkpoints in section 9 of the supplied build document against the installable Android app. **Exercised** identifies the particular check that ran. **Implemented** identifies a reachable app feature. **Open** identifies work or measurements still needed. A route-planner pass, for example, tells us whether the graph search was correct on that map. It tells us nothing about the surface of the actual path today.
 

@@ -245,6 +245,7 @@ class GuideModule(
         private var lastProcessed = 0L
         private var lastReport = SystemClock.elapsedRealtime()
         private var frames = 0
+        private var floorPlane: Plane? = null
         private var floorHeight: Float? = null
         private var missingSince = 0L
         private var depthQuality = "Awaiting depth"
@@ -298,6 +299,7 @@ class GuideModule(
                             updateFloor(frame)
                         } else {
                             previousPose = null
+                            floorPlane = null
                             floorHeight = null
                             speed = 0f
                         }
@@ -349,15 +351,22 @@ class GuideModule(
         }
 
         private fun updateFloor(frame: Frame) {
-            val cameraY = frame.camera.pose.ty()
+            val pose = frame.camera.pose
             val mountHeight = runtime.profile.guideMountCm / 100f
-            if (floorHeight?.let { abs(cameraY - it - mountHeight) < 0.48f } == true) return
-            floorHeight = arSession.getAllTrackables(Plane::class.java)
-                .filter { it.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
-                    it.trackingState == TrackingState.TRACKING && it.subsumedBy == null &&
-                    abs(cameraY - it.centerPose.ty() - mountHeight) < 0.30f &&
-                    it.extentX > 0.45f && it.extentZ > 0.45f }
-                .minByOrNull { abs(cameraY - it.centerPose.ty() - mountHeight) }?.centerPose?.ty()
+            val expectedY = pose.ty() - mountHeight
+            fun isLocalFloor(plane: Plane): Boolean {
+                if (plane.trackingState != TrackingState.TRACKING || plane.subsumedBy != null ||
+                    plane.type != Plane.Type.HORIZONTAL_UPWARD_FACING ||
+                    plane.extentX <= 0.45f || plane.extentZ <= 0.45f) return false
+                val y = plane.centerPose.ty()
+                return abs(expectedY - y) < 0.30f &&
+                    plane.isPoseInPolygon(Pose.makeTranslation(pose.tx(), y, pose.tz()))
+            }
+            val current = floorPlane?.takeIf(::isLocalFloor) ?: arSession.getAllTrackables(Plane::class.java)
+                .asSequence().filter(::isLocalFloor).minByOrNull { abs(expectedY - it.centerPose.ty()) }
+            if (current != floorPlane) geometry.reset()
+            floorPlane = current
+            floorHeight = current?.centerPose?.ty()
         }
 
         private fun updateSpeed(pose: Pose, now: Long) {
@@ -406,6 +415,7 @@ class GuideModule(
             }
             val obstacles = mutableListOf<Obstacle>()
             val metricDetections = mutableListOf<Pair<GuideDetection, Float>>()
+            val boxesWithoutRange = mutableListOf<GuideDetection>()
             val observations = detections.map { item ->
                 val metres = sampler.objectDistance(item.left, item.top, item.right, item.bottom)
                 if (metres != null) {
@@ -415,7 +425,7 @@ class GuideModule(
                         else item.inImagePath
                     obstacles += Obstacle(item.label, item.direction, metres, inPath)
                     metricDetections += item to metres
-                }
+                } else boxesWithoutRange += item
                 // The scene memory uses direct ARCore depth or no distance. Neural estimates stay advisory.
                 SceneObservation(item.label, item.direction, if (estimated) null else metres)
             }
@@ -442,19 +452,22 @@ class GuideModule(
             RecentGuideScene.publish(capturedAt, now, observations)
             if (!estimated) missingSince = 0L
             depthQuality = if (estimated) "Calibrated model estimate" else "Direct metric depth"
+            val heading = (objective as? GuideObjective.Heading)?.direction
+            val unranged = UnrangedDetections(boxesWithoutRange)
             val guide = if (!estimated && length > 0.30f)
-                geometry.assess(groundPoints, floorHeight != null, envelope, (objective as? GuideObjective.Heading)?.direction)
+                geometry.assess(groundPoints, floorHeight != null, envelope, heading,
+                    observedAtMillis = frame.timestamp / 1_000_000L, unresolvedDirections = unranged.directions)
             else null
             if (guide == null) geometry.reset()
             guide?.confirmedTerrain?.let { GuideHazardDrafts.remember(it, RouteGuideContext.snapshot(now, capturedAt), now, capturedAt) }
             val obstacle = risk.prioritize(obstacles, false, runtime.profile.sensitivity, envelope.stopRange, estimated)
-            val highestRisk = listOfNotNull(obstacle, guide?.hazardEvent).maxWithOrNull(
+            val highestRisk = listOfNotNull(obstacle, guide?.hazardEvent, unranged.warning(heading)).maxWithOrNull(
                 compareBy<FeedbackEvent> { it.priority }.thenBy { it.risk })
             val target = targetEvent(observations) ?: terrainTarget(guide, obstacles, envelope)
             val explanation = when {
                 highestRisk?.priority == Priority.DANGER -> highestRisk.message
+                highestRisk != null -> "${highestRisk.message.trimEnd('.')}. Stop and check the corridor with your mobility aid."
                 estimated -> "Model-estimated distances. No verified floor or direction clearance. Check with your mobility aid."
-                obstacle != null -> "${obstacle.message}. Stop and check the corridor with your mobility aid."
                 target != null -> target.message
                 objective is GuideObjective.Target -> "Requested target is not confirmed in the current view. Keep checking."
                 guide == null -> "Hold the phone facing your intended route."
@@ -464,14 +477,12 @@ class GuideModule(
             val alternative = guide?.alternative?.takeIf { direction ->
                 obstacles.none { it.direction == direction && it.metres <= envelope.horizon }
             }
-            val adjusted = if (highestRisk?.priority == Priority.WARNING && alternative != null &&
-                objective is GuideObjective.Heading)
-                highestRisk.copy(message = highestRisk.message + ". Possible opening ${alternative.spoken}. Stop and check.")
+            val adjusted = if (highestRisk?.priority == Priority.WARNING && alternative != null && heading != null)
+                highestRisk.copy(message = highestRisk.message.trimEnd('.') + ". Possible opening ${alternative.spoken}. Stop and check.")
             else highestRisk
-            val intent = objective as? GuideObjective.Heading
-            val directionCue = if (intent != null && guide != null && adjusted == null) {
-                val requested = guide.corridors.first { it.direction == intent.direction }
-                if (requested.observedGround && requested.hazard == null) FeedbackEvent("route-heading-${requested.direction}",
+            val directionCue = if (heading != null && guide != null && adjusted == null) {
+                val requested = guide.corridors.first { it.direction == heading }
+                if (requested.hasClearanceEvidence) FeedbackEvent("route-heading-${requested.direction}",
                     Priority.INFO, "Ground observed ${requested.direction.spoken}. Check before moving.", 0.2f,
                     Haptic.NONE, requested.direction.pan)
                 else FeedbackEvent("heading-unknown-${requested.direction}", Priority.INFO,
@@ -498,7 +509,7 @@ class GuideModule(
                 0.4f, Haptic.ACTION, match.direction.pan)
             if (wanted !in setOf("opening", "door", "doorway")) return null
             val opening = corridors.firstOrNull { candidate ->
-                candidate.observedGround && candidate.hazard == null && obstacles.none {
+                candidate.hasClearanceEvidence && obstacles.none {
                     it.direction == candidate.direction && it.metres <= envelope.horizon
                 }
             } ?: return null

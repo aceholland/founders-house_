@@ -17,6 +17,9 @@ class AssistantCommandsTest {
     }
 
     @Test fun explicitStopAndPersonalizedStartWorkWithoutModel() {
+        assertEquals(AssistantCommand.UseTool(Mode.GUIDE), AssistantCommands.parse("Start guide dog"))
+        assertEquals(AssistantCommand.Stop, AssistantCommands.parse("Stop guide dog"))
+        assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Don't start guide dog"))
         assertEquals(AssistantCommand.Stop, AssistantCommands.parse("Stop everything"))
         assertEquals(AssistantCommand.Stop, AssistantCommands.parse("Turn off guide mode"))
         assertEquals(AssistantCommand.Stop, AssistantCommands.parse("Please stop listening"))

@@ -19,6 +19,10 @@ Depth Anything V2 Small was examined as an alternative. Its Apache-2.0 relative-
 
 The ground and swept-corridor evaluator samples camera-relative points against a gravity-aligned ground reference. It accounts for the selected mobility aid, configured body/device width, a side margin and measured movement. Different initial experimental thresholds apply to possible steps, drops and steep surfaces. Missing depth and insufficient floor coverage yield an unresolved corridor. A repeated direction observation and live hazard priority govern movement-related advisories. Route segment reports have independent expiry. An explicit imported-route handoff can start foreground GPS together with camera Guide, retaining selected mobility constraints even when GPS is waiting. Map cues yield to live sensor warnings.
 
+Version 0.8.1 rechecks that the tracked, upward-facing floor plane contains the point below the phone at the configured mount height. A merged, lost or distant plane cannot supply clearance. If the detector sees an object whose box lacks sufficient depth, its image footprint blocks opening cues in the overlapping directions. Guide can still give the object's direction. [ARCore plane tracking and polygon bounds](https://developers.google.com/ar/reference/java/com/google/ar/core/Plane)
+
+A possible drop close to the user (within 0.70 m, with multiple depth samples) triggers an immediate STOP. Farther inside the sampled forward or requested corridor, two distinct captures within 500 ms must agree on direction and range, allowing for measured motion. Those observations trigger the same STOP. A pending drop cannot hide an independent imminent obstruction. These thresholds describe the implementation. Their field performance is unmeasured.
+
 This design does not inherit published robot or research-model accuracy. Actual mounting, varying surfaces, lighting, dynamic pedestrians, street crossings, wheelchair turning space, false alarms and processing cadence need measured, supervised device tests.
 
 ## Personalized assistant

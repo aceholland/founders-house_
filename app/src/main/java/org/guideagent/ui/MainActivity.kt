@@ -35,6 +35,7 @@ import org.guideagent.assistant.RequestSource
 import org.guideagent.assistant.SemanticModeMatcher
 import org.guideagent.assistant.VoiceOutcome
 import org.guideagent.core.AgentRuntime
+import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AssistancePersonalization
 import org.guideagent.core.AssistantInput
 import org.guideagent.core.FeedbackEvent
@@ -87,6 +88,8 @@ class MainActivity : Activity() {
     private var voiceStarting = false
     private var soundPausedForVoice = false
     private var voiceGeneration = 0
+    private var additionalToolOpen = false
+    private var homeFeedbackListener: ((FeedbackEvent?) -> Unit)? = null
 
     private data class ModeRequest(val mode: Mode, val fromAssistant: Boolean)
 
@@ -262,7 +265,7 @@ class MainActivity : Activity() {
         runtime.assistant.storageListener = {
             main.post { if (!isDestroyed) updateHistoryStatus() }
         }
-        runtime.text.listener = { event ->
+        homeFeedbackListener = { event ->
             currentAlert = event
             renderAlert()
             if (event != null && event.priority >= Priority.WARNING && voiceInProgress()) {
@@ -275,6 +278,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        runtime.text.listener = homeFeedbackListener
         runtime.controlListener = { active, message ->
             val wasControl = router.mode == Mode.CONTROL
             if (!active) router.controlEnded()
@@ -295,6 +299,9 @@ class MainActivity : Activity() {
         addMode(controls, Mode.SOUND)
         addMode(controls, Mode.CONTROL)
         controls.addView(ui.button("Stop active mode", false) { stopActiveMode(false) })
+        controls.addView(ui.button("More assistance tools", false) {
+            submitAssistantRequest(AdditionalTool.HUB.request, RequestSource.SUGGESTION)
+        })
         ui.addBlock(controls, ui.card(ui.green, ui.divider).apply {
             addView(ui.label("Hands-free setup", 21, ui.primary, true))
             addView(ui.button("Enable hands-free accessibility service", false, ::openAccessibilitySettings))
@@ -380,7 +387,7 @@ class MainActivity : Activity() {
             addSlider(this, "Gesture hold time", 13, (runtime.profile.holdMs - 200) / 100,
                 { "${200 + it * 100} ms" }) { save(runtime.profile.copy(holdMs = 200 + it * 100)) }
             val actions = GestureAction.entries
-            val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None")
+            val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None", "Open voice workflows")
             addView(ui.label("Smile action", 18, ui.primary, true))
             addSpinner(this, "Smile action", actionLabels, actions.indexOf(runtime.profile.smile)) {
                 save(runtime.profile.copy(smile = actions[it]))
@@ -439,6 +446,7 @@ class MainActivity : Activity() {
         assistantPanel.addUserMessage(request.text, source)
         when (val command = request.command) {
             is AssistantCommand.UseTool -> requestMode(command.mode, true)
+            is AssistantCommand.OpenAdditional -> openAdditionalTool(command.tool, request.text)
             AssistantCommand.StartPreferred -> {
                 val preferred = AssistancePersonalization.preferredMode(runtime.profile)
                 if (preferred != null) requestMode(preferred, true)
@@ -590,6 +598,15 @@ class MainActivity : Activity() {
     private fun openAccessibilitySettings() {
         stopActiveMode(false)
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun openAdditionalTool(tool: AdditionalTool, request: String) {
+        stopActiveMode(false)
+        runtime.cancelAssistantSpeech()
+        additionalToolOpen = true
+        startActivity(Intent(this, ToolActivity::class.java)
+            .putExtra(ToolActivity.EXTRA_TOOL, tool.name)
+            .putExtra(ToolActivity.EXTRA_REQUEST, request))
     }
 
     private fun startMode(mode: Mode): Boolean = when (mode) {
@@ -888,6 +905,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        homeFeedbackListener?.let { runtime.text.listener = it }
+        if (additionalToolOpen && ::assistantPanel.isInitialized) {
+            additionalToolOpen = false
+            assistantPanel.clearMessages()
+            assistantPanel.restoreMessages(runtime.assistant.recentMessages())
+        }
         if (::voiceInput.isInitialized) {
             voiceAvailable = voiceInput.isAvailable()
             updateVoiceUi()
@@ -896,6 +919,9 @@ class MainActivity : Activity() {
         if (pendingVoiceStart) {
             pendingVoiceStart = false
             beginVoice()
+        }
+        if (::router.isInitialized) runtime.takeVerifiedMode()?.let { mode ->
+            submitAssistantRequest(AssistantLanguage.prompt(runtime.profile, mode), RequestSource.VOICE)
         }
     }
 
@@ -912,6 +938,7 @@ class MainActivity : Activity() {
                 runtime.playTouchCue(Haptic.TOUCH_PAUSED)
             }
         }
+        if (::runtime.isInitialized && runtime.text.listener === homeFeedbackListener) runtime.text.listener = null
         super.onPause()
     }
 
@@ -920,7 +947,7 @@ class MainActivity : Activity() {
         if (::matcher.isInitialized) matcher.close()
         if (::sound.isInitialized) sound.close()
         if (::guide.isInitialized) guide.stop()
-        runtime.text.listener = null
+        if (runtime.text.listener === homeFeedbackListener) runtime.text.listener = null
         runtime.controlListener = null
         runtime.assistant.storageListener = null
         super.onDestroy()

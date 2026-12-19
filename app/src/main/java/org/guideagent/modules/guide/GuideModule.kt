@@ -47,6 +47,7 @@ class GuideModule(
 
     fun start(): Boolean {
         stop()
+        RecentGuideScene.clear()
         val token = generation
         var created: Session? = null
         try {
@@ -162,7 +163,11 @@ class GuideModule(
                 }
                 val activeDetector = detector ?: return
                 frame.acquireCameraImage().use { camera ->
+                    val capturedAt = System.currentTimeMillis()
                     frame.acquireDepthImage16Bits().use { depth ->
+                        // ARCore can return a prior depth image when a current map is unavailable.
+                        val currentDepth = depth.timestamp > 0L &&
+                            (depth.timestamp == frame.timestamp || depth.timestamp == camera.timestamp)
                         val image = CameraImage.fromYuv(camera, rotation)
                         try {
                             val sampler = DepthSampler(frame, depth, image)
@@ -170,18 +175,25 @@ class GuideModule(
                             val detections = try { activeDetector.detect(mpImage).detections() }
                             finally { mpImage.close() }
                             val obstacles = mutableListOf<Obstacle>()
+                            val observations = mutableListOf<SceneObservation>()
                             for (detection in detections) {
                                 val box = detection.boundingBox()
                                 val left = box.left / image.bitmap.width
                                 val right = box.right / image.bitmap.width
                                 val top = box.top / image.bitmap.height
                                 val bottom = box.bottom / image.bitmap.height
-                                val metres = sampler.objectDistance(left, top, right, bottom) ?: continue
-                                val label = detection.categories().firstOrNull()?.categoryName()?.ifBlank { "obstacle" }
-                                    ?: "obstacle"
-                                obstacles += Obstacle(label, direction((left + right) / 2), metres,
+                                val metres = sampler.objectDistance(left, top, right, bottom)
+                                val label = detection.categories().firstOrNull()?.categoryName()?.takeIf { it.isNotBlank() }
+                                val center = (left + right) / 2
+                                val direction = directionFromCenter(center)
+                                if (label != null && center.isFinite()) {
+                                    observations += SceneObservation(label, direction, if (currentDepth) metres else null)
+                                }
+                                if (metres == null) continue
+                                obstacles += Obstacle(label ?: "obstacle", direction, metres,
                                     left < 0.65f && right > 0.35f)
                             }
+                            RecentGuideScene.publish(capturedAt, start, observations)
                             updateFloor(frame)
                             val drop = checkDepthGeometry(sampler, obstacles)
                             if (sampler.validPoints < 3) { unavailable(start); return }
@@ -232,20 +244,14 @@ class GuideModule(
                     if (aboveFloor && point.metres <= 2.8f) closePoints += point.metres
                 }
                 if (closePoints.size >= 2 && objects.none {
-                        it.direction == direction(x) && abs(it.metres - closePoints.min()) < 0.4f
+                        it.direction == directionFromCenter(x) && abs(it.metres - closePoints.min()) < 0.4f
                     }) {
-                    objects += Obstacle("obstacle", direction(x), closePoints.sorted()[closePoints.size / 2],
+                    objects += Obstacle("obstacle", directionFromCenter(x), closePoints.sorted()[closePoints.size / 2],
                         x in 0.35f..0.65f)
                 }
             }
             dropFrames = if (dropPoints >= 3) dropFrames + 1 else 0
             return dropFrames >= 2
-        }
-
-        private fun direction(x: Float) = when {
-            x < 0.36f -> Direction.LEFT
-            x > 0.64f -> Direction.RIGHT
-            else -> Direction.AHEAD
         }
 
         private fun unavailable(now: Long) {

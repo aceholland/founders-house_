@@ -7,6 +7,7 @@ import org.guideagent.assistant.SqliteAssistantHistory
 class AgentRuntime private constructor(context: Context) {
     private val database = AgentDatabase(context)
     val store = ProfileStore(database, context)
+    internal val trustedContact = TrustedContactStore(database)
     @Volatile var profile = store.load()
         private set
     var profilePersisted = true
@@ -17,6 +18,7 @@ class AgentRuntime private constructor(context: Context) {
     val text = TextOutput()
     val feedback = FeedbackEngine(listOf(speech, vibration, text))
     private var assistantSequence = 0L
+    private var verifiedModeRequest: Mode? = null
 
     var controlActive = false
         private set
@@ -52,6 +54,25 @@ class AgentRuntime private constructor(context: Context) {
 
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
 
+    fun speakExplicit(message: String): Boolean {
+        if (feedback.current != null) return false
+        speech.speakExplicit(FeedbackEvent("assistant:${++assistantSequence}", Priority.INFO,
+            message, 0f, Haptic.NONE))
+        return true
+    }
+
+    fun touchPulse(milliseconds: Long): Boolean {
+        if (feedback.current != null) return false
+        vibration.pulse(milliseconds)
+        return true
+    }
+
+    internal fun queueVerifiedMode(mode: Mode) {
+        verifiedModeRequest = mode
+    }
+
+    internal fun takeVerifiedMode(): Mode? = verifiedModeRequest.also { verifiedModeRequest = null }
+
     fun playTouchCue(cue: Haptic): Boolean {
         if (profile.assistantInput != AssistantInput.HAPTIC_FIRST) return false
         return feedback.announceIfQuiet(FeedbackEvent("touch:${++assistantSequence}", Priority.INFO,
@@ -69,6 +90,7 @@ class AgentRuntime private constructor(context: Context) {
 
     companion object {
         private var runtime: AgentRuntime? = null
+        @Synchronized
         fun get(context: Context): AgentRuntime = runtime ?: AgentRuntime(context.applicationContext)
             .also { runtime = it }
     }

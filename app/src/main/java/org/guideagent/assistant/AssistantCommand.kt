@@ -1,6 +1,7 @@
 package org.guideagent.assistant
 
 import org.guideagent.core.Mode
+import org.guideagent.core.AdditionalTool
 import org.guideagent.core.Profile
 import java.util.Locale
 
@@ -8,6 +9,7 @@ enum class FeedbackChannel { SPEECH, VIBRATION, LARGE_TEXT }
 
 sealed interface AssistantCommand {
     data class UseTool(val mode: Mode) : AssistantCommand
+    data class OpenAdditional(val tool: AdditionalTool) : AssistantCommand
     data object StartPreferred : AssistantCommand
     data object Stop : AssistantCommand
     data object Status : AssistantCommand
@@ -101,6 +103,37 @@ object AssistantCommands {
         }
         if (text in setOf("recenter", "recenter pointer", "recenter head pointer", "calibrate pointer",
                 "calibrate head pointer", "पॉइंटर रीसेट करो")) return AssistantCommand.Recenter
+
+        val additional = AdditionalTool.entries.firstOrNull { normalize(it.request) == text }
+            ?: when {
+                text in setOf("more tools", "show more tools", "open more assistance tools", "other tools", "अधिक सहायता उपकरण") ->
+                    AdditionalTool.HUB
+                text in setOf("voice workflow", "voice automation", "enroll my voice", "register my voice",
+                    "voice password", "voice verification", "voice lock") -> AdditionalTool.VOICE_WORKFLOW
+                text in setOf("read this", "read text", "read handwriting", "read notes", "read this sign",
+                    "scan document", "read document", "read printed text", "यह पढ़ो") -> AdditionalTool.READ
+                text in setOf("sign language", "translate signs", "sign to speech", "teach a sign",
+                    "two way communication", "translate sign language", "sign communication", "सांकेतिक भाषा") ->
+                    AdditionalTool.COMMUNICATE
+                text in setOf("sign playback", "show signs", "show sign language avatar", "speech to sign",
+                    "caption to sign") -> AdditionalTool.SIGNS
+                text in setOf("describe scene", "describe the scene", "remember this scene", "remember surroundings",
+                    "scene memory", "आस पास बताओ") || text.startsWith("where did i leave ") ||
+                    text.startsWith("where did i last see ") -> AdditionalTool.SCENE
+                text in setOf("social cues", "facial cues", "describe expressions", "face expressions") ->
+                    AdditionalTool.SOCIAL
+                text in setOf("custom sounds", "train sound", "learn a sound", "listen for my name",
+                    "name alerts", "name recognition") -> AdditionalTool.SOUND_TRAINER
+                text in setOf("accessible route", "accessible places", "wheelchair route", "plan an accessible route",
+                    "plan route", "navigation", "find accessible places") -> AdditionalTool.ROUTE
+                text in setOf("braille", "read braille", "read in braille", "braille reader") -> AdditionalTool.BRAILLE
+                text in setOf("kiosk help", "read kiosk", "payment assistance", "prepare payment", "read kiosk screen") ->
+                    AdditionalTool.KIOSK
+                text in setOf("trusted contact", "human help", "contact a trusted person", "call for help", "मदद के लिए संपर्क") ->
+                    AdditionalTool.CONTACT
+                else -> null
+            }
+        if (additional != null) return AssistantCommand.OpenAdditional(additional)
 
         val channel = Regex("^(turn on|turn off|enable|disable|mute|unmute) (?:the )?(.+)$").matchEntire(text)
         if (channel != null) {

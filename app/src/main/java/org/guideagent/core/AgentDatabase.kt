@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /** The private on-device database shared by the profile and assistant request history. */
 internal class AgentDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "guide_agent.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "guide_agent.db", null, 2) {
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -44,9 +44,21 @@ internal class AgentDatabase(context: Context) :
                 created_at INTEGER NOT NULL
             )
         """.trimIndent())
+        createTrustedContact(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        throw SQLiteException("Missing Guide Agent migration from $oldVersion to $newVersion")
+        if (oldVersion == 1 && newVersion == 2) createTrustedContact(db)
+        else throw SQLiteException("Missing Guide Agent migration from $oldVersion to $newVersion")
+    }
+
+    private fun createTrustedContact(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE trusted_contact (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL
+            )
+        """.trimIndent())
     }
 }

@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
@@ -78,9 +79,14 @@ internal class GuideUi(private val context: Context) {
     }
 
     fun styleButton(button: Button, emphasized: Boolean) {
-        button.setTextColor(if (emphasized) panel else primary)
-        button.background = ripple(if (emphasized) primary else panel,
-            if (emphasized) primary else border, radius = 18, dark = emphasized)
+        val disabled = intArrayOf(-android.R.attr.state_enabled)
+        button.setTextColor(ColorStateList(arrayOf(disabled, intArrayOf()),
+            intArrayOf(secondary, if (emphasized) panel else primary)))
+        button.background = StateListDrawable().apply {
+            addState(disabled, surface(neutral, divider, radius = 18))
+            addState(intArrayOf(), ripple(if (emphasized) primary else panel,
+                if (emphasized) primary else border, radius = 18, dark = emphasized))
+        }
     }
 
     fun styleRoseButton(button: Button) {

@@ -30,7 +30,7 @@
 2. After the replies appear, wait briefly for the background history writes. Force-stop Guide Agent from Android app settings, reopen it in airplane mode and confirm the sensitivity, assistance choices, and recent conversation survived. Verify that restored messages have no active confirmation buttons and the sensor mode is paused.
 3. Disable saving new requests in Modes & settings. Send a distinctive text request, wait briefly, then force-stop and reopen to verify that the new message was excluded from persistent history.
 4. Select **Clear request history** and confirm. Reopen the app to verify the conversation is empty and your assistance needs and sensitivity are still saved.
-5. To test upgrading from the previous APK, first configure distinctive preferences in version 0.3.0. Install version 0.4.0 over it using the same signing key and verify that the selected needs, input preference, channel settings, sensitivity and gesture choices migrated without first-run setup returning.
+5. To test upgrading from the previous APK, first configure distinctive preferences in version 0.4.0. Install version 0.5.0 over it using the same signing key and verify that the selected needs, input preference, channel settings, sensitivity and gesture choices migrated without first-run setup returning. Open Trusted contact and save and remove a fictional contact to exercise the new schema.
 
 ### Combined vision and hearing assistance
 
@@ -69,9 +69,54 @@
 6. Select the floating **Stop control** button or the foreground notification's Stop action. Confirm the pointer and camera privacy indicator disappear.
 7. Reopen Guide Agent in airplane mode and select a different mode. Confirm no other module retains the camera or microphone.
 
+## Additional offline tools
+
+Perform these tests while stationary. Open **More assistance tools**, or submit the tool's request directly in the Assistant. Grant camera or microphone permission when prompted, and verify the sensor privacy indicator turns off when the session ends.
+
+### Printed text, scene memory and facial cues
+
+1. Ask “Read printed text”. Select English (or Hindi for a separate printed sample). Tap **Start camera**, point at a printed page and tap **Capture and read**. Alternatively, choose a preloaded local test image using **Read a selected image**. Check the recognized text and confidence. Edit a misread word, test **Read text aloud**, and optionally save a repeated substitution under **Remember a correction**. Repeat with a handwriting sample and record the observed limitations.
+2. Ask “Describe surroundings”. Tap **Describe current scene** with several familiar objects in view. Verify the returned labels and camera-relative directions. If a fresh valid Guide frame exists, **Describe recent Guide frame** can include the earlier metric depth estimates.
+3. Enable **Scene memory**, enter a place and a note, then choose **Save this sighting** and confirm. Return to the assistant and ask “Where did I leave my keys?” if your note mentioned keys. Verify the saved result and timestamp. Delete the test sighting afterwards.
+4. Open **Facial cues**, tell the volunteer what will be analyzed, enable the optional vibration setting if desired, and tap **Start cue scan**. Try a smile-like mouth shape, a lifted brow and a neutral face. Check the description while avoiding conclusions about the volunteer's feelings. Verify the scan automatically ends.
+
+### Taught sign phrases and spoken captions
+
+1. Open **Sign and speak** with a consenting ISL signer or a volunteer teaching a clearly labeled test gesture. Give the phrase a short text label. Capture two or three examples under **Teach a sign phrase** and choose **Save taught phrase**.
+2. Tap **Recognize a learned sign** and perform that phrase again. Review the result, then choose **Speak matched phrase** if appropriate. Try an unfamiliar gesture and record whether the match is uncertain or rejected. Record misses and false matches, and have a fluent signer validate any claimed ISL phrase.
+3. Tap **Listen to a short spoken message** and speak one short sentence. Verify the device's on-device speech recognizer produces a caption while offline. Type a reply and choose **Speak typed message**.
+4. Open **Sign playback**, enter the exact taught phrase, and play its saved landmarks. Rotate the skeleton view using its controls. Try an untaught phrase and verify the tool asks for a known phrase. This is a learned-phrase playback prototype.
+
+### Custom sounds and name alerts
+
+1. Open **Custom sounds and names**. Stop monitoring, enter a sound label and capture the same sound three times in a quiet setting. Choose its alert priority and tap **Save learned sound**. Start sound monitoring and replay the sound. Record whether the alert triggers reliably and whether similar sounds cause a false alert.
+2. Stop environmental monitoring, choose a spoken name under **Name notifications**, and tap **Start name listening**. Have a volunteer say the name and then a different word. Check the vibratory/large-text alert, note missed intervals, and stop listening. Name listening requires an offline speech recognizer on Android 12+.
+
+### Accessible routes and Braille
+
+1. Open **Accessible routes**. The synthetic example is selected by default. With Library as the start, Museum as the destination, and the default manual-wheelchair profile, choose **Plan accessible route**. Check that the fictional 160-meter ramp route appears with three segments. Change the mobility preferences and compare the result.
+2. Select a segment under **Local accessibility reports**, choose a test observation and expiry, and confirm the condition. Plan again and check the effect on the route. Remove the test report. Test a local WGS84 GeoJSON graph if available, following the app's field instructions. The example is fictional and the planner performs no live navigation.
+3. Open **Braille touch reader** and type `ab 12`. Choose **Load typed text**. Select each of the six labeled dots and verify raised dots vibrate. Advance cells using **Next cell**. Try **Use latest assistant reply** and an unsupported character. The prototype requires an actual vibrator for tactile evaluation.
+
+### Voice workflows and trusted contact
+
+1. Ensure the phone has a secure Android screen lock. On the vision profile tap **Voice workflows**, or ask “Open voice workflows”. Press **Enroll owner voice** and complete Android device authentication.
+2. Listen to each challenge, select **Record the phrase**, and speak its complete English text. Repeat for all three samples. Verify enrollment completes. Confirm no camera or microphone media is written to storage.
+3. Select **Prepare voice request**. Listen to the new challenge, then record the full challenge followed by `read text`. Verify the reading tool opens after an accepted match. Repeat with `open settings`, `open phone`, `start guide`, or another supported command. Home, Back, and Scroll down require the enabled accessibility service.
+4. With the enrolled user's consent, test an incorrect challenge, a different volunteer's voice and a prerecorded sample in a controlled environment. Record every success, failure and false acceptance. After three rejected workflow attempts verify the 30-second retry pause. A fresh enrolled-owner attempt is required for the next protected action.
+5. Open **Trusted contact**, enter a fictional name and reserved test phone number such as +1 202-555-0199, then save it. Reopen the tool and verify persistence. The verified commands `prepare help call` and `prepare help message` open a dialer or message draft. Verify the displayed recipient and cancel. The manual buttons also allow people who cannot speak to prepare the handoff. Remove the fictional contact after the check.
+6. Erase the voice template using **Erase enrolled voice** and authenticate with the device credential when prompted. Verify new protected voice workflows are unavailable until the owner enrolls again.
+
+### Kiosk and payment review
+
+1. Open **Kiosk and payment assistance**. Point the rear camera at a printed mock kiosk screen, tap **Start camera**, wait for the preview, and choose **Read screen now**. Verify OCR text and approximate screen positions. Use the synthetic screen for the demonstration.
+2. In **Payment review**, enter fictional values such as UPI ID `demo@example`, recipient `Demo recipient` and amount `10.00`. Test **Practise reviewing payment** and listen to the exact displayed recipient, ID and rupee amount. Confirm no payment app opens.
+3. Validate the protected flow without sending money. Start Voice workflows from the kiosk and record a fresh matching challenge followed by `prepare payment`. Return to the payment review within two minutes and verify the data is available for review. Cancel the review dialog, wait until the two-minute grant expires, and try reviewing again. A handoff without a fresh voice grant should direct the user to Voice workflows.
+4. Keep the device offline and abort any real handoff before external authorization. The demo must never submit a real UPI payment. Bank-approved authentication, real payment-app interoperability and security validation are future device tests.
+
 ## Record evidence
 
 Use a dated demo log with device model, Android version, ARCore version, offline voice, sensitivity, lighting, measured guide cadence/latency, each sound outcome, both gesture actions, and any misses or false alerts. Record only test results. Guide Agent itself does not record camera or microphone media.
 
-The build verifies unit tests and packaging. Each physical-device acceptance criterion must be observed before being described as passed.
+The build verifies unit tests and packaging. Emulator checks cover installation, selected UI and local inference paths. Each physical-device acceptance criterion must be observed before being described as passed.
 

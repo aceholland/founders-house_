@@ -19,6 +19,7 @@ import org.guideagent.assistant.MessageRole
 import org.guideagent.assistant.RECENT_MESSAGE_LIMIT
 import org.guideagent.assistant.RequestSource
 import org.guideagent.core.AssistancePersonalization
+import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AssistanceNeed
 import org.guideagent.core.AssistantInput
 import org.guideagent.core.Haptic
@@ -112,6 +113,9 @@ internal class AssistantPanel(
         ui.addBlock(content, hero, gap = 4)
         content.addView(recommendationsHeading)
         content.addView(recommendations)
+        content.addView(ui.button("More assistance tools", false) {
+            onSend(AdditionalTool.HUB.request, RequestSource.SUGGESTION)
+        }.apply { ui.setButtonIcon(this, R.drawable.ic_chevron, ui.primary) })
         content.addView(messages)
         ui.addBlock(content, busy, gap = 5)
         composer.background = ui.surface(ui.panel, ui.divider, radius = 24)
@@ -142,6 +146,11 @@ internal class AssistantPanel(
                 recommendations.addView(ui.toolButton(mode, prompt, ui.modeDetail(mode)) {
                     onSend(prompt, RequestSource.SUGGESTION)
                 })
+            }
+            if (AssistanceNeed.VISION in profile.assistanceNeeds) {
+                recommendations.addView(ui.button("Voice workflows", false) {
+                    onSend(AdditionalTool.VOICE_WORKFLOW.request, RequestSource.SUGGESTION)
+                }.apply { ui.styleRoseButton(this) })
             }
         }
         if (profile.assistantInput != lastInput) {

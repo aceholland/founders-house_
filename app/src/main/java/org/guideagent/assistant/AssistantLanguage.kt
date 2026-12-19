@@ -30,11 +30,11 @@ object AssistantLanguage {
         val requests = AssistancePersonalization.recommendedModes(profile).joinToString(", ") { "“${prompt(profile, it)}”" }
         if (profile.assistantInput == AssistantInput.HAPTIC_FIRST) {
             return choose(profile,
-                "Use the touch controls to choose a tool, feel its vibration, start it, repeat an alert or stop assistance.",
+                "Use the touch controls to choose a tool, feel its vibration, start it, repeat an alert or stop assistance. Choose More assistance tools for reading and communication.",
                 "मोड चुनने, उसका कंपन महसूस करने, शुरू करने, अलर्ट दोहराने या सहायता रोकने के लिए स्पर्श नियंत्रण का उपयोग करें।")
         }
         return choose(profile,
-            "Try $requests. Ask for the current alert, change your preferences or say Stop at any time.",
+            "Try $requests. Ask for the current alert, open more assistance tools, change your preferences or say Stop at any time.",
             "$requests आज़माएँ। अभी का अलर्ट पूछें, सहायता की सेटिंग बदलें या रुकिए कहें।")
     }
 

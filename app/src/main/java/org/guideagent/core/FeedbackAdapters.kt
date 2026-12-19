@@ -9,14 +9,24 @@ import java.util.Locale
 class SpeechOutput(context: Context, private val profile: () -> Profile) : FeedbackOutput {
     private var ready = false
     private var pending: FeedbackEvent? = null
+    private var pendingExplicit = false
     private val tts = TextToSpeech(context.applicationContext) { status ->
         ready = status == TextToSpeech.SUCCESS
-        pending?.let { show(it, true) }
+        pending?.let { speakEvent(it, pendingExplicit) }
     }
 
     override fun show(event: FeedbackEvent, interrupt: Boolean) {
+        speakEvent(event, false)
+    }
+
+    fun speakExplicit(event: FeedbackEvent) {
+        speakEvent(event, true)
+    }
+
+    private fun speakEvent(event: FeedbackEvent, explicit: Boolean) {
         pending = event
-        if (!profile().speech) {
+        pendingExplicit = explicit
+        if (!profile().speech && !explicit) {
             clear()
             return
         }
@@ -36,6 +46,7 @@ class SpeechOutput(context: Context, private val profile: () -> Profile) : Feedb
 
     override fun clear() {
         pending = null
+        pendingExplicit = false
         if (ready) tts.stop()
     }
 
@@ -53,6 +64,13 @@ class SpeechOutput(context: Context, private val profile: () -> Profile) : Feedb
 class VibrationOutput(context: Context, private val profile: () -> Profile) : FeedbackOutput {
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
     fun hasVibrator(): Boolean = vibrator.hasVibrator()
+    fun pulse(milliseconds: Long) {
+        if (vibrator.hasVibrator()) {
+            vibrator.cancel()
+            vibrator.vibrate(VibrationEffect.createOneShot(milliseconds.coerceIn(20L, 1000L),
+                VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
     override fun show(event: FeedbackEvent, interrupt: Boolean) {
         vibrator.cancel()
         val timings = event.haptic.timings()

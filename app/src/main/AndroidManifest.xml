@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
@@ -16,6 +17,8 @@
     <application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/backup_rules" android:icon="@drawable/ic_guide_agent" android:label="Guide Agent"
         android:theme="@style/AppTheme" android:supportsRtl="true">
         <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity android:name=".ui.ToolActivity" android:exported="false"
+            android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.MainActivity" android:exported="true"
             android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize">
             <intent-filter>

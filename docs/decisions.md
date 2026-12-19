@@ -1,4 +1,4 @@
-# Demo decisions
+# Guide Agent decisions
 
 ## Personalized assistant
 
@@ -32,4 +32,31 @@ Object bounding boxes use median depth samples. A small central depth grid adds 
 ## Sound
 
 YAMNet classifies 0.975-second mono windows with 50% overlap. Sirens and horns require high confidence, separation from wind classes, and two consecutive windows unless confidence is exceptionally high. Sensitivity changes thresholds inside bounded ranges. All thresholds are initial engineering choices and require validation with local traffic and wind recordings. Alerts expire after 2.2 seconds without a confirming window.
+
+## Expansion beyond the live sensor modes
+
+The assistant opens on-demand tools with explicit command routing and the existing profile and feedback adapters. Sensor activity stops when a tool loses the foreground. A recent valid Guide observation is available briefly in memory for scene description. On-demand sensor capture is bounded and won’t run in parallel with Guide, Sound or Control. Walking users should stop before opening tools that pause Guide monitoring.
+
+| Area | Options considered | Selected implementation |
+| --- | --- | --- |
+| Reading | Indic TrOCR/PaddleOCR with specialized handwriting recognition, compact offline Tesseract LSTM data | Tesseract4Android with bundled English and Hindi data, layout bounds, confidence, editable results and user-confirmed text substitutions. The handwriting setting is experimental. |
+| Sign communication | Pretrained ISL classifiers with inconsistent or unclear dataset/weight terms, landmark templates with user enrollment | MediaPipe Hand and Lite Pose Landmarker, adapted ISLKit normalization, bounded temporal matching and up to 50 user-taught phrases. Playback displays the enrolled hand/body landmarks with interactive depth projection. |
+| Scene and social | Large vision-language or emotion models, existing efficient detection/landmark models | Reuse EfficientDet labels with direction and Guide depth where fresh. Facial description is optional and limited to visible movements. Store user-confirmed scene summaries only. |
+| Custom audio | Retrain a network, or compare compact embeddings and spectral summaries | Reuse YAMNet scores and compact spectral features for three recorded examples. Name listening uses Android's on-device recognizer during a user-started foreground session. |
+| Routing | Remote map services or a full preloaded regional graph, bounded local graph import | Local GeoJSON point/line parser and route search using distance, slope, crossing/curb and profile constraints. Reports are confirmed by the user, tied to the graph digest and expire locally. |
+| Braille | Liblouis full translation engine or direct six-dot mapping | Basic independent uncontracted English mapping and six touch zones using the existing haptic output. This is a limited tactile reading prototype. |
+
+## Owner voice and assisted workflows
+
+- Voice workflows are a separate, foreground challenge-based interaction. Vosk Android 0.3.75 combines an offline English speech model and speaker x-vector model. Both archives are bundled with verified digests. Android's ordinary on-device SpeechRecognizer remains available for accessibility requests and captions.
+- Device credential or strong biometric authorization precedes enrollment and template changes. Three consistent utterances produce a normalized speaker embedding. The app encrypts the template with AES-GCM and a private Android Keystore key. Recording buffers are transient and enrollment samples are erased from managed memory after use.
+- Each request includes a randomized five-word challenge after a fixed prefix. The parser checks the entire text and an exact supported command. The matcher requires minimum speech quality and an embedding similarity threshold. Three failed attempts impose a 30-second retry pause. The threshold is an initial engineering choice. Device and speaker testing, replay resistance and false-match measurement are outstanding.
+- Verified commands open the existing assistant tools, start modes, perform Home/Back/Scroll through the enabled accessibility service or open specific Android apps. A saved trusted contact can be passed to a system dialer or message draft. The user completes the external call or sends the message. No contact permission, arbitrary window-content automation or direct calling/messaging permission is requested.
+- Speaker matching is vulnerable to imitation, playback and voice generation. Device and payment-app authentication are necessary for payment approval. NIST's authentication guidance excludes voice-based biometric comparison. [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html).
+
+## Kiosk and payment boundary
+
+OCR estimates text locations on the screen viewed by the rear camera. The user or kiosk controls the physical interaction. A UPI preparation workflow requires a fresh voice match, followed by an explicit review of validated recipient ID, name and amount and a separate Android authorization. The in-memory voice grant expires after 120 seconds and is consumed once. The external payment app completes its prescribed authorization and verification. For an offline demonstration, use practice review with fictional details. [NPCI UPI FAQ](https://www.npci.org.in/what-we-do/upi/faqs), [UPI handoff documentation](https://developers.google.com/pay/india/api/android/in-app-payments), [Android device authentication](https://developer.android.com/identity/sign-in/biometric-auth).
+
+The optional trusted contact uses a singleton table in database schema version 2. Migration from version 1 preserves the profile and conversation data. Since the app never sends messages or places calls directly, a human contact must be reached through the user's external system app and available connectivity.
 

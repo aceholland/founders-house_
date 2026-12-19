@@ -62,6 +62,20 @@ test("session endpoint returns only a single-use token", async () => {
   });
 });
 
+test("explicit document and message speech can use automatic language detection", async () => {
+  const fetchProvider = async (url, request) => {
+    const body = JSON.parse(request.body);
+    assert.equal(body.text, "नमस्ते, Guide Agent");
+    assert.equal(body.language_code, undefined);
+    return new Response(new Uint8Array([0, 1, 2, 3]));
+  };
+  await withServer({ apiKey: testKey, fetchProvider }, async (base) => {
+    const response = await speech(base, { text: "नमस्ते, Guide Agent" });
+    assert.equal(response.status, 200);
+    assert.equal((await response.arrayBuffer()).byteLength, 4);
+  });
+});
+
 test("malformed inputs and unknown routes do not reach ElevenLabs", async () => {
   await withServer({ apiKey: testKey, fetchProvider: () => assert.fail("Unexpected provider call") }, async (base) => {
     assert.equal((await speech(base, { text: "" })).status, 400);

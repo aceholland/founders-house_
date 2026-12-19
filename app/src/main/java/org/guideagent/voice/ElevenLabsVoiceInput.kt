@@ -26,7 +26,30 @@ internal class ElevenLabsVoiceInput(
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
+    private var utteranceTimeout: Runnable? = null
     val active: Boolean get() = session != null
+
+    fun listenOnce(
+        language: String?,
+        status: (String) -> Unit,
+        result: (String) -> Unit,
+        failure: (String) -> Unit
+    ) {
+        if (active) return
+        start(language, status,
+            partial = { if (it.isNotBlank()) status(it.take(240)) },
+            committed = { text ->
+                cancel()
+                result(text.take(240))
+            },
+            failure = failure)
+        if (active) {
+            utteranceTimeout = Runnable {
+                cancel()
+                failure("Voice request timed out. Please try again.")
+            }.also { main.postDelayed(it, 25_000) }
+        }
+    }
 
     fun start(
         language: String?,
@@ -52,6 +75,8 @@ internal class ElevenLabsVoiceInput(
     }
 
     fun cancel() {
+        utteranceTimeout?.let { main.removeCallbacks(it) }
+        utteranceTimeout = null
         val previous = session
         session = null
         previous?.close()

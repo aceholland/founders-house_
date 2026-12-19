@@ -1,6 +1,7 @@
 package org.guideagent.assistant
 
 import org.guideagent.core.Mode
+import org.guideagent.core.AdditionalTool
 import org.guideagent.core.Profile
 import org.junit.Assert.*
 import org.junit.Test
@@ -45,6 +46,17 @@ class AssistantCommandsTest {
         assertEquals(AssistantCommand.Unknown, AssistantCommands.parse("Help me learn about hearing loss"))
         assertEquals(AssistantCommand.Confirm, AssistantCommands.parse("yes"))
         assertEquals(AssistantCommand.Decline, AssistantCommands.parse("no"))
+    }
+
+    @Test fun expandedToolsRouteFromExplicitRequestsWithoutStartingSensorsImplicitly() {
+        AdditionalTool.entries.forEach { tool ->
+            assertEquals(AssistantCommand.OpenAdditional(tool), AssistantCommands.parse(tool.request))
+        }
+        assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.SCENE),
+            AssistantCommands.parse("Where did I leave my keys?"))
+        assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.VOICE_WORKFLOW),
+            AssistantCommands.parse("Register my voice"))
+        assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Do not open kiosk help"))
     }
 
     @Test fun feedbackCommandsRespectAtLeastOneEnabledChannel() {

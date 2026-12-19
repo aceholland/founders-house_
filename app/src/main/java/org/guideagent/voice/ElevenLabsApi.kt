@@ -24,13 +24,12 @@ internal class ElevenLabsApi {
         .retryOnConnectionFailure(false)
         .build()
 
-    fun speech(text: String, language: String): Call {
+    fun speech(text: String, language: String?): Call {
         val url = BACKEND.newBuilder()
             .addPathSegments("v1/voice/speech")
             .build()
-        val json = JSONObject()
-            .put("text", text)
-            .put("language", Locale.forLanguageTag(language).language)
+        val json = JSONObject().put("text", text)
+        language?.let { json.put("language", Locale.forLanguageTag(it).language) }
         val request = Request.Builder().url(url)
             .post(json.toString().toRequestBody(JSON))
             .build()
@@ -42,14 +41,15 @@ internal class ElevenLabsApi {
         return client.newCall(Request.Builder().url(url).post("".toRequestBody(JSON)).build())
     }
 
-    fun transcribe(token: String, language: String?, listener: WebSocketListener): WebSocket {
+    fun transcribe(token: String, language: String?, listener: WebSocketListener,
+                   manualCommit: Boolean = false): WebSocket {
         val url = ELEVENLABS.newBuilder()
             .addPathSegments("v1/speech-to-text/realtime")
             .addQueryParameter("token", token)
             .addQueryParameter("model_id", "scribe_v2_realtime")
             .addQueryParameter("audio_format", "pcm_16000")
-            .addQueryParameter("commit_strategy", "vad")
-            .addQueryParameter("vad_silence_threshold_secs", "0.8")
+            .addQueryParameter("commit_strategy", if (manualCommit) "manual" else "vad")
+            .apply { if (!manualCommit) addQueryParameter("vad_silence_threshold_secs", "0.8") }
             .apply { language?.let { addQueryParameter("language_code", Locale.forLanguageTag(it).language) } }
             .build()
         return client.newWebSocket(Request.Builder().url(url).build(), listener)

@@ -33,6 +33,7 @@ import org.guideagent.assistant.AssistantLanguage
 import org.guideagent.assistant.RequestSource
 import org.guideagent.assistant.SemanticModeMatcher
 import org.guideagent.core.AgentRuntime
+import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AssistancePersonalization
 import org.guideagent.core.AssistantInput
 import org.guideagent.core.FeedbackEvent
@@ -88,6 +89,9 @@ class MainActivity : Activity() {
     private var soundPausedForVoice = false
     private var voiceGeneration = 0
     private var voiceTimeout: Runnable? = null
+    private var additionalToolOpen = false
+    private var homeFeedbackListener: ((FeedbackEvent?) -> Unit)? = null
+    private val homeVoiceStatusListener: (String) -> Unit = { updateVoiceUi() }
 
     private data class ModeRequest(val mode: Mode, val fromAssistant: Boolean)
 
@@ -119,7 +123,7 @@ class MainActivity : Activity() {
             })
             ui.addBlock(this, ui.card().apply {
                 addView(ui.label("Your privacy", 23, ui.primary, true))
-                addView(ui.label("Guide, Sound and hands-free camera inference run on your phone. Voice replies send their text to ElevenLabs. Voice requests and live captions send microphone audio to ElevenLabs while you use those controls. Voice features require internet. You can stop any mode at any time.", 19, ui.secondary))
+                addView(ui.label("Camera, environmental sound and speaker matching run on your phone. Spoken assistance sends its text to ElevenLabs. Voice requests, live captions, name listening and spoken challenges send microphone audio for transcription while you use those controls. Voice features require internet. You can stop any mode at any time.", 19, ui.secondary))
                 addView(ui.label("Your request text and replies can be saved in a private database on this phone. Manage or clear request history in Modes & settings.", 18, ui.secondary))
                 addView(ui.label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, ui.secondary))
             })
@@ -262,8 +266,8 @@ class MainActivity : Activity() {
         runtime.assistant.storageListener = {
             main.post { if (!isDestroyed) updateHistoryStatus() }
         }
-        runtime.voiceStatusListener = { updateVoiceUi() }
-        runtime.text.listener = { event ->
+        runtime.voiceStatusListener = homeVoiceStatusListener
+        homeFeedbackListener = { event ->
             currentAlert = event
             renderAlert()
             if (event != null && event.priority >= Priority.WARNING && voiceInProgress()) {
@@ -276,6 +280,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        runtime.text.listener = homeFeedbackListener
         runtime.controlListener = { active, message ->
             val wasControl = router.mode == Mode.CONTROL
             if (!active) router.controlEnded()
@@ -299,6 +304,9 @@ class MainActivity : Activity() {
         controls.addView(ui.button("Live captions", false) {
             showPage(true)
             assistantPanel.showCaptions()
+        })
+        controls.addView(ui.button("More assistance tools", false) {
+            submitAssistantRequest(AdditionalTool.HUB.request, RequestSource.SUGGESTION)
         })
         ui.addBlock(controls, ui.card(ui.green, ui.divider).apply {
             addView(ui.label("Hands-free setup", 21, ui.primary, true))
@@ -385,7 +393,7 @@ class MainActivity : Activity() {
             addSlider(this, "Gesture hold time", 13, (runtime.profile.holdMs - 200) / 100,
                 { "${200 + it * 100} ms" }) { save(runtime.profile.copy(holdMs = 200 + it * 100)) }
             val actions = GestureAction.entries
-            val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None")
+            val actionLabels = listOf("Click pointer", "Back", "Home", "Scroll down", "None", "Open voice workflows")
             addView(ui.label("Smile action", 18, ui.primary, true))
             addSpinner(this, "Smile action", actionLabels, actions.indexOf(runtime.profile.smile)) {
                 save(runtime.profile.copy(smile = actions[it]))
@@ -453,6 +461,7 @@ class MainActivity : Activity() {
                 stopCaptions()
                 assistantReply("Live captions stopped.")
             }
+            is AssistantCommand.OpenAdditional -> openAdditionalTool(command.tool, request.text)
             AssistantCommand.StartPreferred -> {
                 val preferred = AssistancePersonalization.preferredMode(runtime.profile)
                 if (preferred != null) requestMode(preferred, true)
@@ -610,6 +619,15 @@ class MainActivity : Activity() {
     private fun openAccessibilitySettings() {
         stopActiveMode(false)
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun openAdditionalTool(tool: AdditionalTool, request: String) {
+        stopActiveMode(false)
+        runtime.cancelAssistantSpeech()
+        additionalToolOpen = true
+        startActivity(Intent(this, ToolActivity::class.java)
+            .putExtra(ToolActivity.EXTRA_TOOL, tool.name)
+            .putExtra(ToolActivity.EXTRA_REQUEST, request))
     }
 
     private fun startMode(mode: Mode): Boolean = when (mode) {
@@ -975,6 +993,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        homeFeedbackListener?.let { runtime.text.listener = it }
+        if (::assistantPanel.isInitialized) runtime.voiceStatusListener = homeVoiceStatusListener
+        if (additionalToolOpen && ::assistantPanel.isInitialized) {
+            additionalToolOpen = false
+            assistantPanel.clearMessages()
+            assistantPanel.restoreMessages(runtime.assistant.recentMessages())
+        }
         if (::voiceInput.isInitialized) {
             updateVoiceUi()
         }
@@ -986,6 +1011,9 @@ class MainActivity : Activity() {
         if (pendingCaptionStart) {
             pendingCaptionStart = false
             beginCaptions()
+        }
+        if (::router.isInitialized) runtime.takeVerifiedMode()?.let { mode ->
+            submitAssistantRequest(AssistantLanguage.prompt(runtime.profile, mode), RequestSource.VOICE)
         }
     }
 
@@ -1003,6 +1031,8 @@ class MainActivity : Activity() {
                 runtime.playTouchCue(Haptic.TOUCH_PAUSED)
             }
         }
+        if (::runtime.isInitialized && runtime.text.listener === homeFeedbackListener) runtime.text.listener = null
+        if (::runtime.isInitialized && runtime.voiceStatusListener === homeVoiceStatusListener) runtime.voiceStatusListener = null
         super.onPause()
     }
 
@@ -1011,10 +1041,10 @@ class MainActivity : Activity() {
         if (::matcher.isInitialized) matcher.close()
         if (::sound.isInitialized) sound.close()
         if (::guide.isInitialized) guide.stop()
-        runtime.text.listener = null
+        if (runtime.text.listener === homeFeedbackListener) runtime.text.listener = null
         runtime.controlListener = null
         runtime.assistant.storageListener = null
-        runtime.voiceStatusListener = null
+        if (runtime.voiceStatusListener === homeVoiceStatusListener) runtime.voiceStatusListener = null
         super.onDestroy()
     }
 

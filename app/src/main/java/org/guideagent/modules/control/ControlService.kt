@@ -26,11 +26,13 @@ import android.widget.Button
 import org.guideagent.R
 import java.lang.ref.WeakReference
 import org.guideagent.core.AgentRuntime
+import org.guideagent.core.AdditionalTool
 import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.GestureAction
 import org.guideagent.core.Haptic
 import org.guideagent.core.Priority
 import org.guideagent.ui.MainActivity
+import org.guideagent.ui.ToolActivity
 
 class ControlService : AccessibilityService() {
     private lateinit var runtime: AgentRuntime
@@ -160,6 +162,18 @@ class ControlService : AccessibilityService() {
                 ).build(), null, null)
             }
             GestureAction.NONE -> false
+            GestureAction.VOICE_WORKFLOWS -> {
+                stopControl()
+                runCatching {
+                    startActivity(Intent(this, ToolActivity::class.java)
+                        .putExtra(ToolActivity.EXTRA_TOOL, AdditionalTool.VOICE_WORKFLOW.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess
+            }
+        }
+        if (action == GestureAction.VOICE_WORKFLOWS) {
+            if (!sent) runtime.announceAssistant("Could not open voice workflows.")
+            return
         }
         val name = action.name.lowercase().replace('_', ' ')
         val event = FeedbackEvent("gesture-${++actionSequence}", Priority.INFO,
@@ -171,6 +185,26 @@ class ControlService : AccessibilityService() {
     }
 
     fun recenter() { camera?.recenter() }
+
+    /** Fixed navigation actions, invoked only by the explicit voice workflow screen. */
+    internal fun performVoiceNavigation(action: String): Boolean {
+        if (!::runtime.isInitialized || runtime.feedback.current?.priority == Priority.DANGER) return false
+        return when (action) {
+            "home", "go home" -> performGlobalAction(GLOBAL_ACTION_HOME)
+            "back", "go back" -> performGlobalAction(GLOBAL_ACTION_BACK)
+            "scroll down", "scroll up" -> {
+                val metrics = resources.displayMetrics
+                val down = action == "scroll down"
+                val x = metrics.widthPixels * 0.5f
+                val start = metrics.heightPixels * if (down) 0.75f else 0.30f
+                val end = metrics.heightPixels * if (down) 0.30f else 0.75f
+                val path = Path().apply { moveTo(x, start); lineTo(x, end) }
+                dispatchGesture(GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 350)).build(), null, null)
+            }
+            else -> false
+        }
+    }
 
     fun stopControl() {
         generation++

@@ -29,20 +29,35 @@ internal class ElevenLabsSpeechOutput(
     private var pendingKey: String? = null
 
     override fun show(event: FeedbackEvent, interrupt: Boolean) {
+        enqueue(event, explicit = false)
+    }
+
+    /** User-requested reading, communication and prompts remain available with automatic speech off. */
+    fun speakExplicit(event: FeedbackEvent) {
+        enqueue(event, explicit = true)
+    }
+
+    private fun enqueue(event: FeedbackEvent, explicit: Boolean) {
         clear()
         val settings = profile()
-        if (!settings.speech) return
+        if (!settings.speech && !explicit) return
         pendingKey = event.key
         val token = generation
         val text = localizeAlert(event, settings.language)
-        worker.execute { speak(token, text, settings.language) }
+        // Tool results and assistant replies can include text in another language.
+        val language = settings.language.takeUnless { explicit || event.key.startsWith("assistant:") }
+        worker.execute {
+            for (chunk in speechChunks(text)) {
+                if (!speak(token, chunk, language)) break
+            }
+        }
     }
 
-    private fun speak(token: Int, text: String, language: String) {
-        if (token != generation) return
+    private fun speak(token: Int, text: String, language: String?): Boolean {
+        if (token != generation) return false
         val call = api.speech(text, language)
         synchronized(lock) {
-            if (token != generation) return
+            if (token != generation) return false
             activeCall = call
         }
         var track: AudioTrack? = null
@@ -50,7 +65,7 @@ internal class ElevenLabsSpeechOutput(
             call.execute().use { response ->
                 if (!response.isSuccessful) {
                     report(token, ElevenLabsApi.errorMessage(response.code))
-                    return
+                    return false
                 }
                 val body = response.body ?: throw IOException("Missing audio")
                 val sampleRate = ElevenLabsApi.SAMPLE_RATE
@@ -69,7 +84,7 @@ internal class ElevenLabsSpeechOutput(
                     .build()
                 track = output
                 synchronized(lock) {
-                    if (token != generation) return
+                    if (token != generation) return false
                     check(output.state == AudioTrack.STATE_INITIALIZED)
                     activeTrack = output
                     output.play()
@@ -102,8 +117,10 @@ internal class ElevenLabsSpeechOutput(
                     output.playbackHeadPosition.toLong().and(0xffffffffL) < written / 2 &&
                     SystemClock.elapsedRealtime() < deadline) Thread.sleep(15)
             }
+            return token == generation
         } catch (_: Exception) {
             report(token, ElevenLabsApi.errorMessage(null))
+            return false
         } finally {
             synchronized(lock) {
                 if (activeCall === call) activeCall = null

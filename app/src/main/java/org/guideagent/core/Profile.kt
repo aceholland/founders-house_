@@ -1,7 +1,7 @@
 package org.guideagent.core
 
 enum class Mode { IDLE, GUIDE, SOUND, CONTROL }
-enum class GestureAction { CLICK, BACK, HOME, SCROLL_DOWN, NONE }
+enum class GestureAction { CLICK, BACK, HOME, SCROLL_DOWN, NONE, VOICE_WORKFLOWS }
 
 data class Profile(
     val language: String = "en-IN",

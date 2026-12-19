@@ -41,6 +41,10 @@ internal class LiveCaptionsPanel(private val ui: GuideUi, onToggle: () -> Unit) 
         if (active) ui.styleRoseButton(toggle) else ui.styleButton(toggle, true)
     }
 
+    fun setEnabled(enabled: Boolean) {
+        toggle.isEnabled = enabled
+    }
+
     fun setPartial(text: String) {
         partial.text = text.takeLast(MAX_CHARS)
         partial.visibility = if (text.isBlank()) View.GONE else View.VISIBLE

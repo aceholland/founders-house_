@@ -8,6 +8,13 @@ import android.os.Vibrator
 class VibrationOutput(context: Context, private val profile: () -> Profile) : FeedbackOutput {
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
     fun hasVibrator(): Boolean = vibrator.hasVibrator()
+    fun pulse(milliseconds: Long) {
+        if (vibrator.hasVibrator()) {
+            vibrator.cancel()
+            vibrator.vibrate(VibrationEffect.createOneShot(milliseconds.coerceIn(20L, 1000L),
+                VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
     override fun show(event: FeedbackEvent, interrupt: Boolean) {
         vibrator.cancel()
         val timings = event.haptic.timings()

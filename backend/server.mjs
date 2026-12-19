@@ -33,9 +33,10 @@ async function readSpeechRequest(request) {
     throw new HttpError(400, "Invalid JSON.");
   }
   const text = typeof body?.text === "string" ? body.text.trim() : "";
-  const language = body?.language ?? "en";
-  if (!text || text.length > 1000 || typeof language !== "string" || !/^[a-z]{2,3}$/.test(language)) {
-    throw new HttpError(400, "A text of 1-1000 characters and a language code are required.");
+  const language = body?.language ?? null;
+  if (!text || text.length > 1000 ||
+      (language !== null && (typeof language !== "string" || !/^[a-z]{2,3}$/.test(language)))) {
+    throw new HttpError(400, "Provide text of 1-1000 characters and an optional language code.");
   }
   return { text, language };
 }
@@ -79,7 +80,7 @@ export function createVoiceServer({ apiKey, fetchProvider = fetch } = {}) {
         body: speech ? JSON.stringify({
           text: input.text,
           model_id: "eleven_flash_v2_5",
-          language_code: input.language,
+          ...(input.language ? { language_code: input.language } : {}),
         }) : undefined,
         redirect: "error",
         signal: controller.signal,

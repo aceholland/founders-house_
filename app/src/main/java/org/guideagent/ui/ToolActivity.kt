@@ -1,0 +1,472 @@
+package org.guideagent.ui
+
+import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.guideagent.assistant.RequestSource
+import org.guideagent.voice.ElevenLabsVoiceInput
+import org.guideagent.core.AdditionalTool
+import org.guideagent.core.AgentRuntime
+import org.guideagent.core.AssistanceNeed
+import org.guideagent.core.FeedbackEvent
+import org.guideagent.core.Mode
+import org.guideagent.core.Priority
+import org.guideagent.core.localizeAlert
+import org.guideagent.modules.extended.buildBraillePanel
+import org.guideagent.modules.extended.buildCommunicationPanel
+import org.guideagent.modules.extended.buildKioskPanel
+import org.guideagent.modules.extended.buildReadPanel
+import org.guideagent.modules.extended.buildRoutePanel
+import org.guideagent.modules.extended.buildScenePanel
+import org.guideagent.modules.extended.buildSignPlaybackPanel
+import org.guideagent.modules.extended.buildSocialPanel
+import org.guideagent.modules.extended.buildSoundPanel
+import org.guideagent.modules.extended.buildVoiceWorkflowPanel
+import org.guideagent.modules.extended.buildTrustedContactPanel
+import org.guideagent.modules.extended.prepareContactHandoff
+import org.guideagent.modules.control.ControlService
+
+/** One explicit, lifecycle-bound additional tool. All use the same profile and feedback engine. */
+class ToolActivity : Activity() {
+    internal val ui by lazy { GuideUi(this) }
+    internal val runtime by lazy { AgentRuntime.get(this) }
+    internal val activity: Activity get() = this
+    private val main = Handler(Looper.getMainLooper())
+    private val voice by lazy { ElevenLabsVoiceInput(this, runtime.voiceApi) }
+    private lateinit var statusView: TextView
+    private lateinit var resultView: TextView
+    private lateinit var alertView: TextView
+    private var resumed = false
+    private var camera: ToolCamera? = null
+    private var previewView: ImageView? = null
+    @Volatile private var cameraToken = 0
+    private val cleanups = mutableListOf<() -> Unit>()
+    private var permissionAction: (() -> Unit)? = null
+    private var permissionPending = false
+    private var documentResult: ((Uri) -> Unit)? = null
+    private var deviceAuthAction: (() -> Unit)? = null
+    private var authenticatedAction: (() -> Unit)? = null
+    private var authCancellation: CancellationSignal? = null
+    private var recentPreview = 0L
+    private val voiceStatusListener: (String) -> Unit = { message ->
+        if (message != "ElevenLabs voice connected.") status(message)
+    }
+    private val feedbackListener: (FeedbackEvent?) -> Unit = { event ->
+        if (::alertView.isInitialized) {
+            alertView.visibility = if (event == null) View.GONE else View.VISIBLE
+            if (event != null) {
+                val urgent = event.priority == Priority.DANGER
+                val color = if (urgent) ui.danger else ui.warning
+                alertView.background = ui.surface(if (urgent) ui.dangerFill else ui.warningFill, color)
+                alertView.setTextColor(color)
+                alertView.text = if (runtime.profile.largeText) localizeAlert(event, runtime.profile.language)
+                    else getString(org.guideagent.R.string.tool_sensor_alert)
+                alertView.accessibilityLiveRegion = if (urgent) View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+                    else View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val tool = AdditionalTool.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_TOOL) }
+            ?: AdditionalTool.HUB
+        val root = ui.column().apply {
+            setBackgroundColor(ui.background)
+            setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
+        }
+        val header = ui.column().apply {
+            addView(ui.button("Back to assistant", false) { finish() })
+            addView(ui.label(tool.title, 28, ui.primary, true))
+            addView(ui.label(tool.detail, 17, ui.secondary))
+        }
+        root.addView(header)
+        alertView = ui.label("", 22, ui.danger, true).apply {
+            visibility = View.GONE
+            setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
+        }
+        root.addView(alertView)
+        statusView = ui.label("Ready", 17, ui.secondary).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        resultView = ui.label("", 20, ui.primary).apply {
+            background = ui.surface(ui.panel, ui.divider)
+            setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            val contents = ui.column()
+            contents.addView(statusView)
+            contents.addView(resultView)
+            contents.addView(when (tool) {
+                AdditionalTool.HUB -> toolHub()
+                AdditionalTool.VOICE_WORKFLOW -> buildVoiceWorkflowPanel(this@ToolActivity)
+                AdditionalTool.READ -> buildReadPanel(this@ToolActivity)
+                AdditionalTool.COMMUNICATE -> buildCommunicationPanel(this@ToolActivity)
+                AdditionalTool.SIGNS -> buildSignPlaybackPanel(this@ToolActivity)
+                AdditionalTool.SCENE -> buildScenePanel(this@ToolActivity)
+                AdditionalTool.SOCIAL -> buildSocialPanel(this@ToolActivity)
+                AdditionalTool.SOUND_TRAINER -> buildSoundPanel(this@ToolActivity)
+                AdditionalTool.ROUTE -> buildRoutePanel(this@ToolActivity)
+                AdditionalTool.BRAILLE -> buildBraillePanel(this@ToolActivity)
+                AdditionalTool.KIOSK -> buildKioskPanel(this@ToolActivity)
+                AdditionalTool.CONTACT -> buildTrustedContactPanel(this@ToolActivity)
+            })
+            addView(contents)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+    }
+
+    private fun toolHub(): LinearLayout = ui.column().apply {
+        val needs = runtime.profile.assistanceNeeds
+        val preferred = linkedSetOf<AdditionalTool>()
+        if (AssistanceNeed.VISION in needs) {
+            preferred += listOf(AdditionalTool.VOICE_WORKFLOW, AdditionalTool.READ, AdditionalTool.SCENE,
+                AdditionalTool.KIOSK, AdditionalTool.BRAILLE, AdditionalTool.CONTACT)
+        }
+        if (AssistanceNeed.HEARING in needs) {
+            preferred += listOf(AdditionalTool.COMMUNICATE, AdditionalTool.SOUND_TRAINER, AdditionalTool.SIGNS,
+                AdditionalTool.BRAILLE)
+        }
+        if (AssistanceNeed.MOBILITY in needs) preferred += AdditionalTool.ROUTE
+        preferred += AdditionalTool.entries.filter { it != AdditionalTool.HUB }
+        preferred.forEach { tool ->
+            ui.addBlock(this, ui.card().apply {
+                addView(ui.label(tool.title, 22, ui.primary, true))
+                addView(ui.label(tool.detail, 16, ui.secondary))
+                addView(ui.button("Open ${tool.title}", false) {
+                    runtime.assistant.receive(tool.request, RequestSource.SUGGESTION)
+                    startActivity(Intent(this@ToolActivity, ToolActivity::class.java).putExtra(EXTRA_TOOL, tool.name))
+                })
+            }, gap = 4)
+        }
+    }
+
+    internal fun status(message: String) = onMain {
+        if (::statusView.isInitialized && !isDestroyed && statusView.text.toString() != message) {
+            statusView.text = message
+        }
+    }
+
+    internal fun result(message: String, speak: Boolean = true, saveToHistory: Boolean = false) = onMain {
+        if (!resumed || isDestroyed) return@onMain
+        resultView.text = message
+        resultView.visibility = View.VISIBLE
+        status(getString(org.guideagent.R.string.tool_result_ready))
+        if (saveToHistory) runtime.assistant.reply(message)
+        if (speak) runtime.announceAssistant(message)
+    }
+
+    internal fun clearResult() = onMain {
+        if (::resultView.isInitialized) {
+            resultView.text = ""
+            resultView.visibility = View.GONE
+        }
+    }
+
+    internal fun speak(text: String) {
+        if (text.isNotBlank() && !runtime.speakExplicit(text)) status("An active sensor alert has priority.")
+    }
+
+    internal fun pulse(milliseconds: Long) {
+        runtime.touchPulse(milliseconds)
+    }
+
+    internal fun addCleanup(action: () -> Unit) { cleanups.add(action) }
+
+    internal fun withPermission(permission: String, action: () -> Unit) {
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            if (resumed) action() else permissionAction = action
+            return
+        }
+        if (permissionPending) return
+        permissionAction = action
+        permissionPending = true
+        requestPermissions(arrayOf(permission), TOOL_PERMISSION)
+    }
+
+    internal fun pickDocument(mimeType: String, callback: (Uri) -> Unit) {
+        documentResult = callback
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType
+                putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            }, TOOL_DOCUMENT)
+        } catch (_: RuntimeException) {
+            documentResult = null
+            status("No document picker is available.")
+        }
+    }
+
+    /** A real device credential is independent of our experimental voice workflow match. */
+    @Suppress("DEPRECATION")
+    internal fun authenticateDevice(title: String, action: () -> Unit) {
+        if (deviceAuthAction != null) return
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isDeviceSecure) {
+            status("Set a secure Android screen lock before using this protected action.")
+            return
+        }
+        deviceAuthAction = action
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val cancellation = CancellationSignal().also { authCancellation = it }
+                val prompt = BiometricPrompt.Builder(this)
+                    .setTitle(title)
+                    .setSubtitle("Confirm using your device's approved authentication method")
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .setConfirmationRequired(true)
+                    .build()
+                prompt.authenticate(cancellation, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        finishDeviceAuth(true)
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        finishDeviceAuth(false)
+                    }
+                })
+            } catch (_: RuntimeException) {
+                finishDeviceAuth(false)
+            }
+        } else {
+            val intent = keyguard.createConfirmDeviceCredentialIntent(title, "Confirm this protected action.")
+            if (intent == null) finishDeviceAuth(false)
+            else try {
+                startActivityForResult(intent, TOOL_AUTH)
+            } catch (_: RuntimeException) {
+                finishDeviceAuth(false)
+            }
+        }
+    }
+
+    private fun finishDeviceAuth(approved: Boolean) {
+        val action = deviceAuthAction
+        deviceAuthAction = null
+        authCancellation = null
+        if (approved && action != null && !isDestroyed) {
+            if (resumed) action() else authenticatedAction = action
+        } else if (!approved && !isDestroyed) status("Device authentication was cancelled or unsuccessful.")
+    }
+
+    internal fun launchVerifiedWorkflow(tool: AdditionalTool, request: String) {
+        if (!resumed || runtime.feedback.current?.priority == Priority.DANGER) {
+            status("Pause and review the current hazard alert before switching tools.")
+            return
+        }
+        runtime.assistant.receive(request, RequestSource.VOICE)
+        if (tool == AdditionalTool.KIOSK && intent.getBooleanExtra(EXTRA_RETURN_TO_PAYMENT, false)) {
+            finish()
+            return
+        }
+        startActivity(Intent(this, ToolActivity::class.java)
+            .putExtra(EXTRA_TOOL, tool.name).putExtra(EXTRA_REQUEST, request))
+    }
+
+    internal fun launchVerifiedMode(mode: Mode) {
+        if (!resumed || runtime.feedback.current?.priority == Priority.DANGER) {
+            status("The current hazard alert has priority.")
+            return
+        }
+        runtime.queueVerifiedMode(mode)
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+    }
+
+    internal fun performVerifiedNavigation(action: String) {
+        if (!resumed || runtime.feedback.current?.priority == Priority.DANGER) {
+            status("The current hazard alert has priority.")
+            return
+        }
+        val normalized = action.trim().lowercase(java.util.Locale.ROOT)
+        if (normalized == "trusted call" || normalized == "trusted message") {
+            prepareContactHandoff(this, message = normalized == "trusted message", fromVoice = true)
+            return
+        }
+        val intent = when (normalized) {
+            "open settings", "open android settings", "settings" -> Intent(android.provider.Settings.ACTION_SETTINGS)
+            "open accessibility settings", "accessibility settings" -> Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            "phone" -> Intent(Intent.ACTION_DIAL)
+            "messages" -> Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING)
+            else -> null
+        }
+        if (intent != null) {
+            try { startActivity(intent) } catch (_: ActivityNotFoundException) {
+                status("That phone app is unavailable.")
+            }
+            return
+        }
+        val control = ControlService.instance
+        if (control == null) {
+            status("Enable Guide Agent hands-free control in Android Accessibility settings first.")
+            return
+        }
+        val performed = control.performVoiceNavigation(normalized)
+        if (!performed) status("That phone-navigation action is unavailable.")
+    }
+
+    internal fun listenTranscript(onResult: (String) -> Unit) {
+        withPermission(Manifest.permission.RECORD_AUDIO) {
+            stopCamera()
+            runtime.stopSpeech()
+            voice.listenOnce(runtime.profile.language, ::status, onResult, ::status)
+        }
+    }
+
+    internal fun startLiveTranscription(
+        onStatus: (String) -> Unit,
+        partial: (String) -> Unit,
+        committed: (String) -> Unit,
+        failure: (String) -> Unit
+    ) {
+        stopCamera()
+        stopListening()
+        runtime.stopSpeech()
+        voice.start(null, onStatus, partial, committed, failure)
+    }
+
+    internal fun openTrustedContact() {
+        startActivity(Intent(this, ToolActivity::class.java).putExtra(EXTRA_TOOL, AdditionalTool.CONTACT.name))
+    }
+
+    internal fun stopListening() { voice.cancel() }
+
+    internal fun startCamera(
+        front: Boolean,
+        maxSide: Int = 640,
+        intervalMs: Long = 150,
+        preview: ImageView? = null,
+        onFrame: (Bitmap, Long) -> Unit
+    ) {
+        withPermission(Manifest.permission.CAMERA) {
+            stopListening()
+            stopCamera()
+            previewView = preview
+            recentPreview = 0L
+            val token = ++cameraToken
+            camera = ToolCamera(this, front, maxSide, intervalMs, { bitmap, timestamp ->
+                if (cameraToken == token && preview != null && timestamp - recentPreview >= 200L) {
+                    recentPreview = timestamp
+                    val scale = minOf(1f, 480f / maxOf(bitmap.width, bitmap.height))
+                    val resized = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+                        (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+                    val display = if (resized === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else resized
+                    main.post {
+                        if (cameraToken == token && resumed) preview.setImageBitmap(display)
+                        else display.recycle()
+                    }
+                }
+                if (cameraToken == token) onFrame(bitmap, timestamp)
+            }, { message -> main.post { if (cameraToken == token) status(message) } },
+                { message -> main.post {
+                    if (cameraToken == token) {
+                        stopCamera()
+                        status(message)
+                    }
+                } }).also { it.start() }
+            status("Opening camera…")
+        }
+    }
+
+    internal fun stopCamera() {
+        cameraToken++
+        camera?.close()
+        camera = null
+        previewView?.setImageDrawable(null)
+        previewView = null
+    }
+
+    internal fun cameraRunning(): Boolean = camera != null
+
+    private fun onMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post { action() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        runtime.text.listener = feedbackListener
+        runtime.voiceStatusListener = voiceStatusListener
+        if (!permissionPending) permissionAction?.let { action ->
+            permissionAction = null
+            action()
+        }
+        authenticatedAction?.let { action -> authenticatedAction = null; action() }
+    }
+
+    override fun onPause() {
+        resumed = false
+        stopCamera()
+        stopListening()
+        cleanups.forEach { runCatching(it) }
+        runtime.cancelAssistantSpeech()
+        if (runtime.text.listener === feedbackListener) runtime.text.listener = null
+        if (runtime.voiceStatusListener === voiceStatusListener) runtime.voiceStatusListener = null
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode != TOOL_PERMISSION) return
+        permissionPending = false
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (resumed) permissionAction?.let { action -> permissionAction = null; action() }
+        } else {
+            permissionAction = null
+            status("Permission was denied. You can enable it in Android settings.")
+        }
+    }
+
+    @Deprecated("Activity result API remains available without an additional AndroidX dependency.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == TOOL_AUTH) {
+            finishDeviceAuth(resultCode == RESULT_OK)
+            return
+        }
+        if (requestCode != TOOL_DOCUMENT) return
+        val callback = documentResult
+        documentResult = null
+        val uri = data?.data
+        if (resultCode == RESULT_OK && uri != null) callback?.invoke(uri)
+    }
+
+    override fun onDestroy() {
+        deviceAuthAction = null
+        authenticatedAction = null
+        authCancellation?.cancel()
+        authCancellation = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_TOOL = "guide_agent_tool"
+        const val EXTRA_REQUEST = "guide_agent_request"
+        const val EXTRA_RETURN_TO_PAYMENT = "guide_agent_return_to_payment"
+        private const val TOOL_PERMISSION = 61
+        private const val TOOL_DOCUMENT = 62
+        private const val TOOL_AUTH = 63
+    }
+}

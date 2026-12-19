@@ -1,7 +1,8 @@
 /*
  * Adapted from MediaPipe Android AudioClassifierHelper (Apache-2.0).
  * Copyright 2026 The MediaPipe Authors.
- * Changes: blocking rolling PCM windows, lifecycle cancellation and hazard filtering.
+ * Changes: blocking rolling PCM windows, lifecycle cancellation, hazard filtering,
+ * and explicit capture of personal sound features.
  */
 package org.guideagent.modules.sound
 
@@ -23,6 +24,11 @@ import org.guideagent.core.Haptic
 import org.guideagent.core.Priority
 import java.util.concurrent.Executors
 
+internal sealed interface SoundCaptureResult {
+    data class Example(val feature: SoundFeature) : SoundCaptureResult
+    data class Failure(val message: String) : SoundCaptureResult
+}
+
 class SoundModule(
     context: Context,
     private val runtime: AgentRuntime,
@@ -32,36 +38,70 @@ class SoundModule(
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
+    private val microphoneLock = Any()
     @Volatile private var generation = 0
     @Volatile private var microphone: AudioRecord? = null
+    private var captureTimeout: Runnable? = null
+
+    fun start() = startSession(null)
+
+    /** Captures one example using the same classifier and microphone as monitoring. */
+    internal fun captureExample(complete: (SoundCaptureResult) -> Unit) = startSession(complete)
 
     @SuppressLint("MissingPermission")
-    fun start() {
+    private fun startSession(capture: ((SoundCaptureResult) -> Unit)?) {
         stop()
         val token = generation
         status("Loading offline sound model…")
+        if (capture != null) {
+            captureTimeout = Runnable {
+                if (token == generation) {
+                    status("Capture timed out. Stopping the microphone…")
+                    stopAndWait {
+                        capture(SoundCaptureResult.Failure("Example capture timed out. Try again."))
+                    }
+                }
+            }.also { main.postDelayed(it, 20_000) }
+        }
         worker.execute {
             var record: AudioRecord? = null
             var classifier: AudioClassifier? = null
+            var example: SoundSample? = null
+            var failed = false
             try {
                 if (token != generation) return@execute
+                // Failure to read learned sounds must never prevent built-in hazard monitoring.
+                val saved = if (capture == null) runCatching { LearnedSoundStore(appContext).load() }
+                    .getOrNull() else emptyList()
+                val customAlerts = CustomSoundAlerts(CustomSoundMatcher(saved.orEmpty()))
+                var customAvailable = customAlerts.hasSounds
                 classifier = AudioClassifier.createFromOptions(appContext,
                     AudioClassifier.AudioClassifierOptions.builder()
                         .setBaseOptions(BaseOptions.builder().setModelAssetPath("yamnet.tflite").build())
                         .setRunningMode(RunningMode.AUDIO_CLIPS)
                         .setMaxResults(521)
                         .build())
+                if (token != generation) return@execute
                 val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT)
                 check(min > 0) { "Microphone format unavailable" }
                 record = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, maxOf(min, WINDOW * 4))
                 check(record.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable" }
-                microphone = record
-                if (token != generation) return@execute
-                record.startRecording()
-                check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone unavailable" }
-                post(token) { status("Listening for sirens, horns, alarms, doorbells and knocks") }
+                synchronized(microphoneLock) {
+                    if (token != generation) return@execute
+                    microphone = record
+                    record.startRecording()
+                    check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone unavailable" }
+                }
+                post(token) {
+                    status(when {
+                        capture != null -> "Listening now. Make the sound within five seconds."
+                        saved == null -> "Listening for built-in sounds. Saved custom sounds are unavailable."
+                        saved.isNotEmpty() -> "Listening for sirens, horns, alarms, doorbells, knocks and your saved sounds."
+                        else -> "Listening for sirens, horns, alarms, doorbells and knocks"
+                    })
+                }
 
                 val block = ShortArray(HOP)
                 val samples = FloatArray(WINDOW)
@@ -70,6 +110,7 @@ class SoundModule(
                 val data = AudioData.create(format, WINDOW)
                 val alerts = SoundAlerts()
                 var filled = 0
+                var capturedWindows = 0
                 while (token == generation) {
                     var read = 0
                     while (read < block.size && token == generation) {
@@ -93,23 +134,57 @@ class SoundModule(
                             }
                         }
                     }
-                    post(token) {
-                        runtime.feedback.replace("sound",
-                            alerts.classify(scores, runtime.profile.sensitivity, SystemClock.elapsedRealtime()))
+                    val now = SystemClock.elapsedRealtime()
+                    val sample = when {
+                        capture != null -> SoundFeature.fromWindow(scores, samples)
+                        customAvailable -> try {
+                            SoundFeature.fromWindow(scores, samples)
+                        } catch (_: RuntimeException) {
+                            customAvailable = false
+                            post(token) { status("Listening for built-in sounds. Custom matching is unavailable.") }
+                            null
+                        }
+                        else -> null
+                    }
+                    if (capture != null) {
+                        if (sample != null && sample.strength > (example?.strength ?: 0f)) example = sample
+                        capturedWindows++
+                        if (capturedWindows >= CAPTURE_WINDOWS) break
+                    } else {
+                        post(token) {
+                            val builtIn = alerts.classify(scores, runtime.profile.sensitivity, now)
+                            val custom = customAlerts.classify(sample?.feature, now)
+                            runtime.feedback.replace("sound", builtIn + custom)
+                        }
                     }
                 }
-            } catch (error: RuntimeException) {
+            } catch (_: RuntimeException) {
+                failed = true
+            } finally {
+                synchronized(microphoneLock) {
+                    runCatching { record?.stop() }
+                    microphone = null
+                }
+                runCatching { record?.release() }
+                runCatching { classifier?.close() }
+            }
+            if (capture != null) {
+                val outcome = when {
+                    failed -> SoundCaptureResult.Failure("Sound capture unavailable. Check microphone access and try again.")
+                    example == null -> SoundCaptureResult.Failure("No distinct sound was captured. Move closer to the sound and try again.")
+                    else -> SoundCaptureResult.Example(example.feature)
+                }
+                post(token) {
+                    clearCaptureTimeout()
+                    capture(outcome)
+                }
+            } else if (failed) {
                 post(token) {
                     status("Sound unavailable. Check microphone access and restart the mode.")
                     runtime.feedback.replace("sound", listOf(FeedbackEvent("sound-unavailable", Priority.WARNING,
                         "Sound monitoring unavailable.", 1f, Haptic.NEAR)))
                     ended()
                 }
-            } finally {
-                runCatching { record?.stop() }
-                record?.release()
-                microphone = null
-                classifier?.close()
             }
         }
     }
@@ -119,9 +194,24 @@ class SoundModule(
     }
 
     fun stop() {
-        generation++
-        runCatching { microphone?.stop() }
+        clearCaptureTimeout()
+        synchronized(microphoneLock) {
+            generation++
+            runCatching { microphone?.stop() }
+        }
         runtime.feedback.clear("sound")
+    }
+
+    private fun clearCaptureTimeout() {
+        captureTimeout?.let { main.removeCallbacks(it) }
+        captureTimeout = null
+    }
+
+    /** Completion runs on the main thread once the worker has released its microphone. */
+    internal fun stopAndWait(stopped: () -> Unit) {
+        stop()
+        val token = generation
+        worker.execute { post(token, stopped) }
     }
 
     fun close() {
@@ -133,6 +223,7 @@ class SoundModule(
         private const val RATE = 16_000
         private const val WINDOW = 15_600
         private const val HOP = WINDOW / 2
+        private const val CAPTURE_WINDOWS = 9
     }
 }
 

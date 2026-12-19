@@ -1,5 +1,5 @@
 <resources>
-    <string name="control_description">Guide Agent uses the front camera to move an on-screen pointer and perform your selected smile or head-turn actions. Start and stop control in Guide Agent. Camera images are processed on-device in memory.</string>
+    <string name="control_description">Guide Agent uses the front camera to move an on-screen pointer and perform your selected smile or head-turn actions. It can also perform explicitly requested home, back and scroll actions from the voice workflow tool. Start and stop control in Guide Agent. Camera images are processed on-device in memory.</string>
     <string name="stop_control">Stop control</string>
     <string name="active_mode_label">%1$s (active)</string>
     <string name="slider_value">%1$s — %2$s</string>
@@ -12,5 +12,8 @@
     <string name="tactile_vibration_off">Enable vibration in settings to feel touch cues.</string>
     <string name="tactile_priority">Sensor alerts take priority over touch cues.</string>
     <string name="tactile_blocked">A sensor alert is active. Repeat the alert, stop assistance or wait before choosing a tool.</string>
+    <string name="tool_sensor_alert">Active sensor alert</string>
+    <string name="tool_result_ready">Result ready.</string>
+    <string name="ocr_confidence">OCR word confidence: %1$d%%</string>
 </resources>
 

@@ -24,11 +24,12 @@ function resample24kTo16k(pcm) {
   return output;
 }
 
-async function transcribe(token, audio, language) {
+async function transcribe(token, audio, language, manualCommit = false) {
   const url = new URL("wss://api.elevenlabs.io/v1/speech-to-text/realtime");
   for (const [key, value] of Object.entries({
     token, model_id: "scribe_v2_realtime", audio_format: "pcm_16000",
-    language_code: language, commit_strategy: "vad", vad_silence_threshold_secs: "0.8",
+    language_code: language, commit_strategy: manualCommit ? "manual" : "vad",
+    ...(manualCommit ? {} : { vad_silence_threshold_secs: "0.8" }),
   })) url.searchParams.set(key, value);
   const socket = new WebSocket(url);
   let timeout;
@@ -44,7 +45,7 @@ async function transcribe(token, audio, language) {
         if (message.message_type === "session_started" && !sent) {
           sent = true;
           void (async () => {
-            const pcm = Buffer.concat([audio, Buffer.alloc(64_000)]);
+            const pcm = Buffer.concat([audio, Buffer.alloc(manualCommit ? 16_000 : 64_000)]);
             for (let offset = 0; offset < pcm.length; offset += 3200) {
               if (socket.readyState !== WebSocket.OPEN) return;
               const chunk = pcm.subarray(offset, Math.min(offset + 3200, pcm.length));
@@ -52,7 +53,7 @@ async function transcribe(token, audio, language) {
                 message_type: "input_audio_chunk",
                 audio_base_64: chunk.toString("base64"),
                 sample_rate: 16_000,
-                commit: false,
+                commit: manualCommit && offset + chunk.length >= pcm.length,
               }));
               await delay(100);
             }
@@ -123,6 +124,20 @@ try {
   assert.match(hindiResult.text, /सहायक/);
   assert.ok(hindiResult.partialCount > 0, "Expected live interim Hindi captions");
   console.log("PASS: Hindi Scribe (" + hindiResult.partialCount + " live updates): " + hindiResult.text);
+
+  const challenge = "I am ready to use this phone. River, garden, orange, cloud, lemon. Read text.";
+  const prompt = await fetch(base + "/v1/voice/speech", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: challenge }),
+  });
+  assert.equal(prompt.status, 200, "Explicit challenge speech failed");
+  const challengeAudio = Buffer.from(await prompt.arrayBuffer());
+  assert.ok(challengeAudio.length > 2400);
+  const challengeResult = await transcribe(await createToken(base), resample24kTo16k(challengeAudio), "en", true);
+  const normalize = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  assert.equal(normalize(challengeResult.text), normalize(challenge));
+  console.log("PASS: explicit speech and complete manually committed challenge transcript: " + challengeResult.text);
 } catch (error) {
   console.error("Live test failed: " + error.message);
   process.exitCode = 1;

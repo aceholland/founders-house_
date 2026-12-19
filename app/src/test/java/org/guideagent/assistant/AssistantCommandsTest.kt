@@ -32,6 +32,14 @@ class AssistantCommandsTest {
         assertEquals(AssistantCommand.Settings, AssistantCommands.parse("Open sound settings"))
     }
 
+    @Test fun captionCommandsAreExplicitAndNegationIsRespected() {
+        assertEquals(AssistantCommand.StartCaptions, AssistantCommands.parse("Start live captions"))
+        assertEquals(AssistantCommand.StartCaptions, AssistantCommands.parse("Transcribe what people are saying"))
+        assertEquals(AssistantCommand.StopCaptions, AssistantCommands.parse("Stop live captions"))
+        assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Don't start live captions"))
+        assertFalse(AssistantCommands.canSuggestFromEmbedding("Start live captions"))
+    }
+
     @Test fun negationAndConflictingModesRequireClarification() {
         assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Don't start guide mode"))
         assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Start guide and sound"))

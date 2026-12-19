@@ -3,6 +3,8 @@ package org.guideagent.core
 import android.content.Context
 import org.guideagent.assistant.AssistantBackend
 import org.guideagent.assistant.SqliteAssistantHistory
+import org.guideagent.voice.ElevenLabsApi
+import org.guideagent.voice.ElevenLabsSpeechOutput
 
 class AgentRuntime private constructor(context: Context) {
     private val database = AgentDatabase(context)
@@ -13,7 +15,11 @@ class AgentRuntime private constructor(context: Context) {
     var profilePersisted = true
         private set
     internal val assistant = AssistantBackend(SqliteAssistantHistory(database), { profile.keepRequestHistory })
-    private val speech = SpeechOutput(context) { profile }
+    internal val voiceApi = ElevenLabsApi()
+    internal var voiceStatus = "Tap Speak to start."
+        private set
+    internal var voiceStatusListener: ((String) -> Unit)? = null
+    private val speech = ElevenLabsSpeechOutput(voiceApi, { profile }) { updateVoiceStatus(it) }
     private val vibration = VibrationOutput(context) { profile }
     private val spatial = SpatialToneOutput { profile }
     val text = TextOutput()
@@ -64,6 +70,13 @@ class AgentRuntime private constructor(context: Context) {
     }
 
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
+
+    internal fun stopSpeech() = speech.clear()
+
+    internal fun updateVoiceStatus(message: String) {
+        voiceStatus = message
+        voiceStatusListener?.invoke(message)
+    }
 
     fun speakExplicit(message: String, language: String? = null, onUnavailable: ((String) -> Unit)? = null): Boolean {
         return speakPrompt(message, language, onUnavailable, null)

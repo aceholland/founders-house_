@@ -17,7 +17,7 @@ internal class InlineGuideVoiceDialog(
     private val closed: () -> Unit
 ) {
     private val ui = GuideUi(activity)
-    private val capture = OfflineSpeakerCapture(activity)
+    private val capture = SpeakerChallengeCapture(activity, runtime.voiceApi)
     private val store = VoiceTemplateStore(activity)
     private var challenge = VoiceWorkflowCommands.issue(SystemClock.elapsedRealtime())
     private var active = true
@@ -30,6 +30,7 @@ internal class InlineGuideVoiceDialog(
     private val root = ui.column().apply {
         setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(12))
         addView(ui.label("Guide monitoring continues during this request. A hazard alert ends the voice session.", 17, ui.primary))
+        addView(ui.label("ElevenLabs transcribes the challenge and command audio. Your phone checks your voice against your saved speaker template.", 17, ui.secondary))
         addView(phrase)
         addView(status)
         addView(replay)

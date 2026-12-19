@@ -24,6 +24,8 @@ sealed interface AssistantCommand {
     data object Personalize : AssistantCommand
     data object EnableControlService : AssistantCommand
     data object Recenter : AssistantCommand
+    data object StartCaptions : AssistantCommand
+    data object StopCaptions : AssistantCommand
     data class SetChannel(val channel: FeedbackChannel, val enabled: Boolean) : AssistantCommand {
         fun applyTo(profile: Profile): Profile? {
             val updated = when (channel) {
@@ -82,6 +84,12 @@ object AssistantCommands {
             return AssistantCommand.Personalize
         }
         if (isNegated(text)) return AssistantCommand.Clarify
+        if (text in setOf("live captions", "start live captions", "start transcription", "start live transcription",
+                "transcribe speech", "transcribe what people are saying", "caption speech", "लाइव कैप्शन चालू करो")) {
+            return AssistantCommand.StartCaptions
+        }
+        if (text in setOf("stop live captions", "stop transcription", "stop live transcription",
+                "turn off live captions", "लाइव कैप्शन बंद करो")) return AssistantCommand.StopCaptions
         if (Regex("^(?:stop|pause|cancel|end)(?: (?:the |my |all )?(?:everything|assistance|monitoring|mode|guide(?: dog)?(?: mode)?|sound(?: mode)?|control(?: mode)?|listening(?: for sounds)?|detecting obstacles|camera|microphone))?$").matches(text) ||
             text in setOf("turn off all modes", "turn off guide mode", "turn off guide dog", "turn off guide dog mode", "turn off sound mode", "turn off control mode", "turn off the camera", "turn off the microphone",
                 "रुको", "रुकिए", "बंद करो", "बंद करें", "सहायता बंद करो")) return AssistantCommand.Stop

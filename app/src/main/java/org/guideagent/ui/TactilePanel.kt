@@ -41,6 +41,7 @@ internal class TactilePanel(
         view.addView(ui.label("Touch and vibration", 26, ui.primary, true))
         view.addView(selection)
         val selectRow = LinearLayout(context).apply {
+            isBaselineAligned = false
             addAction(actionButton("Next tool") {
                 val next = modes[(modes.indexOf(selected) + 1) % modes.size]
                 if (onCue(Haptic.modeCue(next))) {
@@ -55,6 +56,7 @@ internal class TactilePanel(
         }
         view.addView(selectRow)
         val requestRow = LinearLayout(context).apply {
+            isBaselineAligned = false
             ui.styleRoseButton(start)
             addAction(start)
             addAction(actionButton("Repeat alert") { send("Repeat alert") })

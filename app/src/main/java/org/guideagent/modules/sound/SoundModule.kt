@@ -42,6 +42,14 @@ class SoundModule(
     @Volatile private var generation = 0
     @Volatile private var microphone: AudioRecord? = null
     private var captureTimeout: Runnable? = null
+    private var latestInput: Pair<Long, String>? = null
+
+    /** Queried on demand by the home screen, never announced on each meter update. */
+    fun inputStatus(): String {
+        val last = latestInput ?: return "Waiting for microphone input."
+        return if (SystemClock.elapsedRealtime() - last.first in 0L..3_000L) last.second
+        else "Waiting for fresh microphone input."
+    }
 
     fun start() = startSession(null)
     internal fun startWithWakeWord(phrase: NamePhrase) = startSession(null, phrase)
@@ -70,6 +78,7 @@ class SoundModule(
             var wake: SharedMicWakeWord? = null
             var example: SoundSample? = null
             var failed = false
+            var modelFailed = false
             var microphoneBlocked = false
             try {
                 if (token != generation) return@execute
@@ -113,6 +122,7 @@ class SoundModule(
                     unavailable = { post(token) { status("Wake phrase unavailable. Environmental sound monitoring continues.") } })
                 val samples = FloatArray(WINDOW)
                 val alerts = SoundAlerts()
+                val meter = SoundInputMeter()
                 var filled = 0
                 var capturedWindows = 0
                 var nextSampleAt = 0L
@@ -152,12 +162,15 @@ class SoundModule(
                         capturedWindows++
                         if (capturedWindows >= CAPTURE_WINDOWS) break
                     } else {
+                        val input = meter.describe(samples, now)
                         post(token) {
+                            val deliveredAt = SystemClock.elapsedRealtime()
+                            if (deliveredAt - now !in 0L..2_000L) return@post
+                            latestInput = now to input
                             val builtIn = alerts.classify(scores, runtime.profile.sensitivity, now)
                             val custom = customAlerts.classify(sample?.feature, now)
                             runtime.feedback.replace("sound", builtIn + custom)
-                            val deliveredAt = SystemClock.elapsedRealtime()
-                            if (deliveredAt >= nextSampleAt && deliveredAt - now <= 2_000L) {
+                            if (deliveredAt >= nextSampleAt) {
                                 if (nextSampleAt == 0L && phrase == null) status(listeningStatus)
                                 nextSampleAt = deliveredAt + 1_000L
                                 onSample()
@@ -165,7 +178,11 @@ class SoundModule(
                         }
                     }
                 }
-            } catch (_: RuntimeException) {
+            } catch (_: Exception) {
+                modelFailed = classifier == null
+                failed = true
+            } catch (_: LinkageError) {
+                modelFailed = true
                 failed = true
             } finally {
                 wake?.close()
@@ -178,6 +195,7 @@ class SoundModule(
             }
             if (capture != null) {
                 val outcome = when {
+                    modelFailed -> SoundCaptureResult.Failure(MODEL_ERROR)
                     microphoneBlocked -> SoundCaptureResult.Failure("Microphone blocked. Turn on microphone access or close the other recording app, then try again.")
                     failed -> SoundCaptureResult.Failure("Sound capture unavailable. Check microphone access and try again.")
                     example == null -> SoundCaptureResult.Failure("No distinct sound was captured. Move closer to the sound and try again.")
@@ -189,12 +207,15 @@ class SoundModule(
                 }
             } else if (failed) {
                 post(token) {
-                    val message = if (microphoneBlocked) "Microphone blocked. Turn on microphone access in Android or close the other recording app, then start Sound again."
-                        else "Sound unavailable. Check microphone access and restart the mode."
+                    val message = when {
+                        modelFailed -> MODEL_ERROR
+                        microphoneBlocked -> "Microphone blocked. Turn on microphone access in Android or close the other recording app, then start Sound again."
+                        else -> "Sound unavailable. Check microphone access and restart the mode."
+                    }
                     status(message)
                     runtime.feedback.clear("sound-phrase")
                     runtime.feedback.replace("sound", listOf(FeedbackEvent("sound-unavailable", Priority.WARNING,
-                        if (microphoneBlocked) "Microphone blocked. Sound monitoring stopped." else "Sound monitoring unavailable.",
+                        message,
                         1f, Haptic.NEAR)))
                     ended()
                 }
@@ -213,6 +234,7 @@ class SoundModule(
     }
 
     fun stop() {
+        latestInput = null
         clearCaptureTimeout()
         synchronized(microphoneLock) {
             generation++
@@ -240,6 +262,7 @@ class SoundModule(
     }
 
     companion object {
+        private const val MODEL_ERROR = "Offline sound model unavailable. Restart the app or reinstall Guide Agent."
         private const val RATE = 16_000
         private const val WINDOW = YamnetClassifier.SAMPLES
         private const val HOP = WINDOW / 2

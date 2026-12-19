@@ -3,6 +3,7 @@ package org.guideagent.modules.extended
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputFilter
 import android.text.SpannableString
 import android.text.Spanned
@@ -19,6 +20,7 @@ import android.widget.Spinner
 import org.guideagent.modules.sign.ReferenceSignLibrary
 import org.guideagent.modules.sign.SignTemplateStore
 import org.guideagent.modules.sign.signLabelKey
+import org.guideagent.core.AssistantInput
 import org.guideagent.ui.ToolActivity
 
 internal fun buildStoryPanel(host: ToolActivity): LinearLayout = StoryPanel(host).view
@@ -35,6 +37,7 @@ private class StoryPanel(private val host: ToolActivity) {
     private var running = false
     private var generation = 0
     private var scheduled: Runnable? = null
+    private var speechPending = false
 
     private val editor = textField(host, "Paste or type your own short story", multiline = true).apply {
         filters = arrayOf(InputFilter.LengthFilter(MAX_STORY_TEXT))
@@ -58,7 +61,8 @@ private class StoryPanel(private val host: ToolActivity) {
         gravity = Gravity.CENTER
         background = ui.surface(ui.roseLight, ui.border)
     }
-    private val narration = ui.checkBox("Read each highlighted word aloud", false)
+    private val narration = ui.checkBox("Read each highlighted word aloud",
+        host.runtime.profile.speech && host.runtime.profile.assistantInput == AssistantInput.VOICE_FIRST)
     private val slower = ui.checkBox("Extra reading time", false)
     private val play = ui.button("Play story", true, ::togglePlay)
     private val previous = ui.button("Previous word or phrase", false) { move(-1) }
@@ -86,6 +90,7 @@ private class StoryPanel(private val host: ToolActivity) {
                 onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(parent: AdapterView<*>?, selected: View?, position: Int, id: Long) {
                         val story = available.getOrNull(position) ?: return
+                        if (running && text == story.text.trim()) return
                         editor.setText(story.text)
                         prepare(story.text, reveal = false)
                     }
@@ -112,7 +117,7 @@ private class StoryPanel(private val host: ToolActivity) {
             }
             addView(level)
             addView(picker)
-            addView(ui.button("Open this story", true) { prepare(editor.text.toString(), reveal = true) })
+            addView(ui.button("Play selected story", true) { prepare(editor.text.toString(), reveal = true) })
             host.addOptions(this, "story editor", ui.column().apply {
                 addView(editor)
                 addView(ui.button("Choose local text file", false, ::importText))
@@ -132,23 +137,34 @@ private class StoryPanel(private val host: ToolActivity) {
             }
             addView(stage, LinearLayout.LayoutParams(-1, ui.dp(260)))
             addView(visualStatus)
-            addView(previous)
-            addView(next)
-            addView(previousSentence)
-            addView(nextSentence)
-            addView(replay)
-            addView(ui.button("Start story again", false) {
-                pausePlayback()
-                index = 0
-                render(playVisual = false)
+            host.addOptions(this, "reading controls", ui.column().apply {
+                addView(previous)
+                addView(next)
+                addView(previousSentence)
+                addView(nextSentence)
+                addView(replay)
+                addView(ui.button("Start story again", false) {
+                    pausePlayback()
+                    index = 0
+                    togglePlay()
+                })
+                addView(slower)
+                addView(narration)
+                addView(ui.label("Narration uses an installed offline voice. Vocabulary clips illustrate words and phrases. Fluent ISL has its own grammar.", 16, ui.secondary))
             })
-            addView(slower)
-            addView(narration)
-            addView(ui.label("Narration uses an installed voice for the highlighted text. English and Hindi vocabulary examples follow the text. Fluent ISL has its own grammar.", 16, ui.secondary))
             if (reference.isNotEmpty()) addView(ui.label(ReferenceSignLibrary.CREDIT, 14, ui.secondary))
         })
         editor.setText(ORIGINAL_STORIES.first().text)
         prepare(ORIGINAL_STORIES.first().text, reveal = false)
+        host.onVoiceLaunch("tell me a story", "read a story", "कहानी सुनाओ") {
+            narration.isChecked = host.runtime.profile.speech
+            prepare(editor.text.toString(), reveal = true)
+        }
+        host.beforeVoiceAction(::pausePlayback)
+        host.voiceAction("play", "play story", "resume") { if (!running) togglePlay() }
+        host.voiceAction("pause", "pause story") { pausePlayback(); host.status("Story paused.") }
+        host.voiceAction("next", "next caption") { changeCaption(true) }
+        host.voiceAction("previous", "previous caption") { changeCaption(false) }
         host.addCleanup { pausePlayback(); video.clear() }
     }
 
@@ -164,10 +180,7 @@ private class StoryPanel(private val host: ToolActivity) {
         units = steps
         index = 0
         render(playVisual = false)
-        if (reveal) {
-            host.status("Story ready. Tap Play story.")
-            host.bringIntoView(progress)
-        }
+        if (reveal) togglePlay()
     }
 
     private fun importText() {
@@ -232,8 +245,13 @@ private class StoryPanel(private val host: ToolActivity) {
         scheduled?.let(main::removeCallbacks)
         if (!running) return
         val gap = if (slower.isChecked) durationMs + durationMs / 3 + 400 else durationMs + 180
+        val speechDeadline = SystemClock.uptimeMillis() + maxOf(12_000, gap)
         scheduled = Runnable {
             if (token != generation || !running) return@Runnable
+            if (speechPending && SystemClock.uptimeMillis() < speechDeadline) {
+                scheduled?.let { main.postDelayed(it, 100) }
+                return@Runnable
+            }
             if (index == units.lastIndex) {
                 pausePlayback()
                 host.status("Story finished.")
@@ -272,14 +290,23 @@ private class StoryPanel(private val host: ToolActivity) {
         next.isEnabled = index < units.lastIndex
         previousSentence.isEnabled = adjacentStoryCaption(units, index, false) != null
         nextSentence.isEnabled = adjacentStoryCaption(units, index, true) != null
-        if (playVisual && narration.isChecked) {
+        speechPending = playVisual && narration.isChecked
+        if (speechPending) {
             val narrationLanguage = when {
                 words.any { it in '\u0900'..'\u097f' } -> "hi-IN"
                 words.any { it in '\u0b80'..'\u0bff' } -> "ta-IN"
                 words.any { it in '\u0c00'..'\u0c7f' } -> "te-IN"
                 else -> host.runtime.profile.language.takeIf { it.startsWith("en") } ?: "en-IN"
             }
-            host.speak(words, narrationLanguage)
+            // Adapted from Kahani Black_Sheep.java, MIT, Copyright 2020 ajay gujja.
+            // Wait for utterance completion as well as the matching sign's display time.
+            val accepted = host.runtime.speakPrompt(words, narrationLanguage, { failure ->
+                if (token == generation) {
+                    speechPending = false
+                    host.status(failure)
+                }
+            }) { if (token == generation) speechPending = false }
+            if (!accepted) speechPending = false
         }
         val taught = learned[unit.key]
         val example = reference[unit.key]

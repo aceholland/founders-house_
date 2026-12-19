@@ -67,6 +67,7 @@ class AgentRuntime private constructor(context: Context) {
     }
 
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
+    internal val speaking get() = speech.speaking
 
     /** Transient operating cues never become sensor alerts or Braille history. */
     internal fun confirmOperation(message: String, cue: Haptic, onSpeechUnavailable: (String) -> Unit): Boolean {

@@ -66,6 +66,7 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
     private val mute = ui.checkBox("Mute video audio", false)
     private val showSigns = ui.checkBox("Show matching signs over video", true)
     private val play = ui.button("Play video", true, ::togglePlay)
+    private val playerControls = ui.column()
     private val seek = SeekBar(host).apply {
         max = 1
         isEnabled = false
@@ -105,20 +106,22 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
             })
             addView(caption, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
-        view.addView(stage, LinearLayout.LayoutParams(-1, ui.dp(300)))
-        view.addView(fullCaption)
-        view.addView(cueStatus)
-        view.addView(elapsed)
-        view.addView(seek)
-        view.addView(play)
-        view.addView(ui.button("Stop and return to the beginning", false) {
+        view.addView(playerControls)
+        playerControls.addView(stage, LinearLayout.LayoutParams(-1, ui.dp(300)))
+        playerControls.addView(fullCaption)
+        playerControls.addView(cueStatus)
+        playerControls.addView(elapsed)
+        playerControls.addView(seek)
+        playerControls.addView(play)
+        playerControls.addView(ui.button("Stop and return to the beginning", false) {
             releasePlayer()
             position = 0
             updateAt(0)
+            host.status("Video stopped.")
         })
-        view.addView(showSigns)
-        view.addView(mute)
-        if (learned.isEmpty()) view.addView(ui.label("Teach a sign phrase in Communication to add personal skeleton overlays.", 17, ui.secondary))
+        playerControls.addView(showSigns)
+        playerControls.addView(mute)
+        if (learned.isEmpty()) playerControls.addView(ui.label("Teach a sign phrase in Communication to add personal skeleton overlays.", 17, ui.secondary))
         if (references.isNotEmpty()) view.addView(ui.label(ReferenceSignLibrary.CREDIT, 14, ui.secondary))
         showSigns.setOnCheckedChangeListener { _, _ -> updateAt(position) }
         mute.setOnCheckedChangeListener { _, checked -> video.setMuted(checked) }
@@ -388,6 +391,7 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
             else -> "Play video"
         }
         play.isEnabled = lesson || source != null
+        playerControls.visibility = if (play.isEnabled) View.VISIBLE else View.GONE
         seek.isEnabled = duration > 0
     }
 

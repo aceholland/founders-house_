@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.text.InputType
+import android.view.View
 import android.widget.LinearLayout
 import org.guideagent.core.AdditionalTool
 import org.guideagent.core.Priority
@@ -22,17 +23,36 @@ internal fun buildTrustedContactPanel(host: ToolActivity): LinearLayout {
         inputType = InputType.TYPE_CLASS_PHONE
         setText(contact?.phone.orEmpty())
     }
+    val actions = ui.column().apply {
+        addView(ui.button("Prepare a help call", true) { prepareContactHandoff(host, message = false) })
+        addView(ui.button("Prepare a help message", false) { prepareContactHandoff(host, message = true) })
+        addView(ui.label("Confirm the call or send the draft in your phone app. Both need a connection.", 17, ui.secondary))
+    }
+    val remove = ui.button("Remove trusted contact", false) {}
     fun refresh(saved: TrustedContact?) {
         current.text = saved?.let { "Trusted contact: ${it.name}" } ?: "No trusted contact saved."
+        remove.visibility = if (saved == null) View.GONE else View.VISIBLE
+        actions.visibility = remove.visibility
     }
     refresh(contact)
     val settings = ui.card(ui.roseLight)
-    settings.addView(current)
     settings.addView(name)
     settings.addView(ui.button("Dictate contact name", false) {
         host.listenTranscript { name.setText(it) }
     })
     settings.addView(phone)
+    settings.addView(ui.button("Dictate phone number", false) {
+        host.listenTranscript { transcript ->
+            val number = spokenValue(RegistrationField.PHONE, transcript)
+            if (TrustedContact.parse("Contact", number) == null) {
+                host.status("Say 7 to 15 digits one at a time or enter the number.")
+            } else {
+                phone.setText(number)
+                host.status("Check the number before saving.")
+                host.bringIntoView(phone)
+            }
+        }
+    })
     settings.addView(ui.button("Save trusted contact", true) {
         val updated = TrustedContact.parse(name.text.toString(), phone.text.toString())
         if (updated == null) {
@@ -42,9 +62,10 @@ internal fun buildTrustedContactPanel(host: ToolActivity): LinearLayout {
         if (runCatching { store.save(updated) }.isSuccess) {
             refresh(updated)
             host.status("Trusted contact saved locally.")
+            host.bringIntoView(current)
         } else host.status("Could not save the trusted contact.")
     })
-    settings.addView(ui.button("Remove trusted contact", false) {
+    remove.setOnClickListener {
         AlertDialog.Builder(host).setTitle("Remove the saved contact?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Remove") { _, _ ->
@@ -55,11 +76,11 @@ internal fun buildTrustedContactPanel(host: ToolActivity): LinearLayout {
                     host.status("Trusted contact removed.")
                 } else host.status("Could not remove the trusted contact.")
             }.show()
-    })
+    }
+    settings.addView(remove)
+    root.addView(current)
+    root.addView(actions)
     ui.addBlock(root, settings)
-    root.addView(ui.button("Prepare a help call", true) { prepareContactHandoff(host, message = false) })
-    root.addView(ui.button("Prepare a help message", false) { prepareContactHandoff(host, message = true) })
-    root.addView(ui.label("Your phone or messaging app opens with the saved contact. You confirm the call or send the draft there. Calls and messages need a suitable connection.", 17, ui.secondary))
     return root
 }
 

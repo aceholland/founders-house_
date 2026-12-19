@@ -38,7 +38,8 @@ internal class SignClipCapture(
             finish(attempt, SignCaptureResult.Failure("Sign capture timed out. Check camera access and try again."), complete)
         }.also { main.postDelayed(it, 20_000L) }
         try {
-            host.startCamera(front = true, maxSide = 640, intervalMs = 90, preview = preview) { bitmap, now ->
+            host.startCamera(front = true, maxSide = 640, intervalMs = 90, preview = preview,
+                onFailure = { finish(attempt, SignCaptureResult.Failure(it), complete) }) { bitmap, now ->
                 if (active !== attempt) return@startCamera
                 val result = attempt.process(bitmap, now) { message ->
                     main.post {

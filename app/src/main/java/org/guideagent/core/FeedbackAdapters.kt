@@ -21,7 +21,8 @@ class SpeechOutput(context: Context, private val profile: () -> Profile) : Feedb
     private var initializationComplete = false
     private var ready = false
     private var closed = false
-    private var pending: SpeechRequest? = null
+    @Volatile private var pending: SpeechRequest? = null
+    internal val speaking get() = pending != null
     private var lastUtterance: String? = null
     private val tts = TextToSpeech(context.applicationContext) { status ->
         main.post { initialized(status) }
@@ -47,7 +48,7 @@ class SpeechOutput(context: Context, private val profile: () -> Profile) : Feedb
             override fun onStart(utteranceId: String?) = Unit
             override fun onDone(utteranceId: String?) {
                 main.post {
-                    if (pending?.onSpoken != null && utteranceId != null && utteranceId == lastUtterance) {
+                    if (utteranceId != null && utteranceId == lastUtterance) {
                         val completed = pending
                         pending = null
                         lastUtterance = null

@@ -32,6 +32,8 @@ import org.guideagent.R
 import org.guideagent.assistant.AssistantCommand
 import org.guideagent.assistant.AssistantCommands
 import org.guideagent.assistant.AssistantLanguage
+import org.guideagent.assistant.BundledVoiceInput
+import org.guideagent.assistant.CommandSession
 import org.guideagent.assistant.OfflineVoiceInput
 import org.guideagent.assistant.RequestSource
 import org.guideagent.assistant.SemanticModeMatcher
@@ -53,6 +55,7 @@ import org.guideagent.core.localizeAlert
 import org.guideagent.modules.control.ControlService
 import org.guideagent.modules.extended.InlineGuideVoiceDialog
 import org.guideagent.modules.extended.VoiceTemplateStore
+import org.guideagent.modules.extended.VoiceModels
 import org.guideagent.modules.extended.GuideRouteHandoff
 import org.guideagent.modules.extended.RouteGuideContext
 import org.guideagent.modules.guide.GuideModule
@@ -123,8 +126,16 @@ class MainActivity : Activity() {
     private var suggestedMode: Mode? = null
     private var voiceAvailable = false
     private var voiceStarting = false
+    private var setupInput: OfflineVoiceInput? = null
+    private var setupStatus: TextView? = null
+    private var waitingSetup = false
+    private var setupToken = 0
     private var soundPausedForVoice = false
     private var voiceGeneration = 0
+    private var continuous: BundledVoiceInput? = null
+    private var sessionPermission = false
+    private var routingSessionCommand = false
+    private var resumeAfterCameraConsent = false
     private var additionalToolOpen = false
     private var homeFeedbackListener: ((FeedbackEvent?) -> Unit)? = null
 
@@ -184,10 +195,22 @@ class MainActivity : Activity() {
 
     private fun showPersonalizationSetup() {
         val form = PersonalizationForm(this, ui, runtime.profile, !runtime.store.hasSavedProfile)
+        setupInput = OfflineVoiceInput(this)
+        setupStatus = ui.label("", 18, ui.secondary).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         val content = base().apply {
             addView(ui.label("Choose your assistance", 30, ui.primary, true))
+            addView(ui.button("Set up by voice", false) {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                    listenForSetup()
+                else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), SETUP_PERMISSION)
+            })
+            addView(setupStatus)
             addView(form.view)
             addView(ui.button("Save my preferences", true) {
+                endSetup()
                 val saved = runtime.updateProfile(form.selectedProfile())
                 val completed = runCatching { runtime.store.personalizationCompleted = true }.isSuccess
                 showHome()
@@ -195,6 +218,49 @@ class MainActivity : Activity() {
             })
         }
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
+    }
+
+    private fun endSetup() {
+        setupToken++
+        waitingSetup = false
+        setupInput?.cancel()
+        setupInput = null
+        setupStatus = null
+        runtime.cancelAssistantSpeech()
+    }
+
+    private fun setupNote(message: String) {
+        setupStatus?.apply { text = message; visibility = View.VISIBLE }
+    }
+
+    private fun listenForSetup() {
+        val input = setupInput ?: return
+        val token = ++setupToken
+        input.cancel()
+        val prompt = "Say vision, hearing, mobility, or a combination to save. Vision or mobility alone starts voice control. Say stop to finish."
+        setupNote(prompt)
+        fun start() {
+            if (!resumed || setupToken != token) return
+            input.listen("en-IN", ::setupNote) { result ->
+                if (setupToken != token) return@listen
+                val needs = AssistancePersonalization.spokenChoices((result as? VoiceOutcome.Transcript)?.text.orEmpty())
+                if (needs.isEmpty()) {
+                    val note = (result as? VoiceOutcome.Failure)?.message ?: "Choice unclear. Try Set up by voice again."
+                    setupNote(note)
+                    runtime.announceAssistant(note)
+                } else {
+                    endSetup()
+                    val saved = runtime.updateProfile(AssistancePersonalization.apply(runtime.profile, needs, true))
+                    val completed = runCatching { runtime.store.personalizationCompleted = true }.isSuccess
+                    showHome()
+                    if (!saved || !completed) showSensorStatus("Preferences are active for this session only.")
+                    if (runtime.profile.assistantInput == AssistantInput.VOICE_FIRST && supportsSession()) {
+                        assistantPanel.openVoiceSession()
+                    } else confirmOperation(AssistancePersonalization.summary(runtime.profile), Haptic.ACTION)
+                }
+            }
+        }
+        if (!runtime.speakPrompt(prompt, "en-IN", { start() }, { start() })) start()
     }
 
     private fun showHome() {
@@ -315,6 +381,8 @@ class MainActivity : Activity() {
 
         assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, !compactLayout,
             runtime::playTouchCue, runtime.hasVibrator(), onMode = { mode -> requestMode(mode, false) },
+            onShortcut = { tool -> openAdditionalTool(tool, tool.request) },
+            onConversation = ::requestVoiceSession,
             onMoreTools = { openAdditionalTool(AdditionalTool.HUB, AdditionalTool.HUB.request) },
             onHelp = ::showOperatingHelp, onLeaveChat = { closeConversation() })
         val pages = FrameLayout(this)
@@ -372,7 +440,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            if (event != null && event.priority >= Priority.WARNING && voiceInProgress()) {
+            if (event != null && event.priority >= Priority.WARNING && voiceInProgress() && continuous == null) {
                 main.post {
                     if (voiceInProgress()) {
                         cancelVoice(true)
@@ -621,7 +689,7 @@ class MainActivity : Activity() {
 
     private fun submitAssistantRequest(raw: String, source: RequestSource) {
         val request = runtime.assistant.receive(raw, source) ?: return
-        cancelVoice(true)
+        if (!routingSessionCommand) cancelVoice(true)
         runtime.cancelAssistantSpeech()
         assistantPanel.hideKeyboard()
         val previousSuggestion = suggestedMode
@@ -629,7 +697,7 @@ class MainActivity : Activity() {
         assistantPanel.addUserMessage(request.text, source)
         when (val command = request.command) {
             is AssistantCommand.UseTool -> requestMode(command.mode, true)
-            is AssistantCommand.OpenAdditional -> openAdditionalTool(command.tool, request.text)
+            is AssistantCommand.OpenAdditional -> openAdditionalTool(command.tool, request.text, source == RequestSource.VOICE)
             is AssistantCommand.GuideHeading -> {
                 guide.setObjective(GuideObjective.Heading(command.direction))
                 if (router.mode != Mode.GUIDE) requestMode(Mode.GUIDE, true)
@@ -748,7 +816,7 @@ class MainActivity : Activity() {
     private fun requestMode(mode: Mode, fromAssistant: Boolean) {
         if (mode != Mode.GUIDE) GuideRouteHandoff.cancelPending()
         cancelInterpretation()
-        cancelVoice(resumeSound = router.mode == mode)
+        if (!routingSessionCommand || mode == Mode.SOUND) cancelVoice(resumeSound = router.mode == mode)
         assistantPanel.hideKeyboard()
         if (router.mode == mode) {
             if (fromAssistant) replyWithStatus()
@@ -774,6 +842,7 @@ class MainActivity : Activity() {
         val permission = if (mode == Mode.SOUND) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             router.stopCurrent()
+            resumeAfterCameraConsent = mode == Mode.GUIDE && continuous != null
             permissionMode = request
             val needed = if (mode == Mode.SOUND) "microphone" else "camera"
             showSensorStatus("Waiting for $needed permission. Allow access to start this tool.")
@@ -789,11 +858,13 @@ class MainActivity : Activity() {
         if (router.mode == request.mode) {
             val starting = startingMessage(request.mode)
             if (request.fromAssistant) assistantReply(starting, speak = false)
+            if (resumeAfterCameraConsent && request.mode == Mode.GUIDE && resumed) beginSession()
         } else if (runtime.feedback.current == null) {
             val reason = sensorStatus.ifBlank { "This tool could not start. Check access in Modes & settings." }
             if (request.fromAssistant) assistantReply(reason, speak = false)
             confirmOperation(reason, Haptic.TOUCH_ATTENTION)
         }
+        resumeAfterCameraConsent = false
     }
 
     private fun stopActiveMode(fromAssistant: Boolean, confirm: Boolean = true) {
@@ -814,7 +885,7 @@ class MainActivity : Activity() {
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
-    private fun openAdditionalTool(tool: AdditionalTool, request: String) {
+    private fun openAdditionalTool(tool: AdditionalTool, request: String, byVoice: Boolean = false) {
         val wasIdle = router.mode == Mode.IDLE
         stopActiveMode(false, confirm = false)
         if (wasIdle) showSensorStatus("")
@@ -822,6 +893,7 @@ class MainActivity : Activity() {
         additionalToolOpen = true
         startActivity(Intent(this, ToolActivity::class.java)
             .putExtra(ToolActivity.EXTRA_TOOL, tool.name)
+            .putExtra(ToolActivity.EXTRA_VOICE_REQUEST, byVoice)
             .putExtra(ToolActivity.EXTRA_REQUEST, request))
     }
 
@@ -956,6 +1028,8 @@ class MainActivity : Activity() {
         val state = monitoring.state()
         if (state == MonitoringSession.State.OFF || soundPausedForVoice ||
             sensorStatus.startsWith("Microphone blocked.")) return sensorStatus
+        if (mode == Mode.CONTROL && runtime.controlActive && sensorStatus.isNotBlank() &&
+            state != MonitoringSession.State.STALLED) return sensorStatus
         if (state == MonitoringSession.State.WAITING || state == MonitoringSession.State.STALLED) {
             return when (mode) {
                 Mode.SOUND -> if (state == MonitoringSession.State.WAITING)
@@ -971,7 +1045,7 @@ class MainActivity : Activity() {
         if (state == MonitoringSession.State.STARTING) return startingMessage(mode)
         return when (mode) {
             Mode.SOUND -> if (sensorStatus.contains("unavailable", ignoreCase = true)) sensorStatus
-                else "Listening. A recognized sound will trigger an alert."
+                else sound.inputStatus()
             Mode.CONTROL -> sensorStatus
             Mode.GUIDE -> when {
                 sensorStatus.startsWith("Camera-only Guide · ") -> "Monitoring obstacles. Distance unavailable." +
@@ -988,6 +1062,9 @@ class MainActivity : Activity() {
                 }
                 sensorStatus.startsWith("Guide warming") -> "Monitoring obstacles. Waiting for depth."
                 else -> "Monitoring obstacles. $sensorStatus"
+            }.let { status ->
+                val view = if (currentAlert == null) guide.viewStatus() else ""
+                if (view.isBlank()) status else "$status\n$view"
             }
             Mode.IDLE -> sensorStatus
         }
@@ -1107,7 +1184,48 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized && (voiceStarting || voiceInput.active)
+    private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized && (voiceStarting || voiceInput.active || continuous != null)
+
+    private fun supportsSession() = runtime.profile.language.startsWith("en") && VoiceModels.isSupported(this)
+
+    private fun requestVoiceSession() {
+        if (!resumed || !supportsSession() || router.mode == Mode.SOUND) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            sessionPermission = true
+            voicePermissionOpen = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), VOICE_PERMISSION)
+        } else beginSession()
+    }
+
+    private fun beginSession() {
+        sessionPermission = false
+        if (!resumed || voiceInProgress() || router.mode == Mode.SOUND) return
+        cancelInterpretation()
+        assistantPanel.hideKeyboard()
+        val capture = BundledVoiceInput(applicationContext)
+        continuous = capture
+        assistantPanel.updateVoice(true, "Preparing offline voice control…", inSession = true)
+        capture.start(ready = {
+            if (continuous === capture) {
+                assistantPanel.updateVoice(true, "Voice control on. Say “help” or “stop”.", inSession = true)
+                runtime.announceAssistant("Listening. Say start Guide, read text, help, or stop.")
+                if (runtime.profile.vibration) runtime.touchPulse(90)
+            }
+        }, complete = { outcome ->
+            if (continuous === capture) {
+                cancelVoice(false)
+                if (outcome is VoiceOutcome.Failure) assistantReply(outcome.message)
+            }
+        }, session = CommandSession({ runtime.speaking }, { text ->
+            if (continuous === capture && resumed &&
+                (runtime.feedback.current?.priority !in setOf(Priority.DANGER, Priority.WARNING) ||
+                    AssistantCommands.parse(text) in setOf(AssistantCommand.Stop, AssistantCommand.Status))) {
+                routingSessionCommand = true
+                try { submitAssistantRequest(text, RequestSource.VOICE) }
+                finally { routingSessionCommand = false }
+            }
+        }))
+    }
 
     private fun openInlineGuideVoice() {
         if (!resumed || router.mode != Mode.GUIDE) {
@@ -1205,6 +1323,8 @@ class MainActivity : Activity() {
         voiceGeneration++
         voiceStarting = false
         soundPausedForVoice = false
+        continuous?.cancel()
+        continuous = null
         voiceInput.cancel()
         if (restartSound && resumeSound && resumed && router.mode == Mode.SOUND) sound.start()
         updateVoiceUi()
@@ -1217,7 +1337,7 @@ class MainActivity : Activity() {
             router.mode == Mode.SOUND -> "Speaking a request briefly pauses sound monitoring. Type for uninterrupted monitoring."
             else -> ""
         }
-        assistantPanel.updateVoice(false, message, voiceAvailable)
+        assistantPanel.updateVoice(false, message, voiceAvailable, supportsSession())
     }
 
     private fun voiceUnavailableMessage() = phrase(
@@ -1280,6 +1400,12 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == SETUP_PERMISSION && setupInput != null) {
+            if (results.firstOrNull() != PackageManager.PERMISSION_GRANTED)
+                setupNote("Microphone permission is off. Allow it to use voice or select your choices below.")
+            else if (resumed) listenForSetup() else waitingSetup = true
+            return
+        }
         if (!::router.isInitialized) return
         val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (requestCode == GUIDE_VOICE_PERMISSION) {
@@ -1293,8 +1419,10 @@ class MainActivity : Activity() {
         if (requestCode == VOICE_PERMISSION) {
             voicePermissionOpen = false
             if (granted) {
-                if (resumed) beginVoice() else pendingVoiceStart = true
+                if (!resumed) pendingVoiceStart = true
+                else if (sessionPermission) beginSession() else beginVoice()
             } else {
+                sessionPermission = false
                 explainMicrophoneDenial()
             }
             return
@@ -1305,6 +1433,7 @@ class MainActivity : Activity() {
         if (granted) {
             if (resumed) activateMode(requested) else pendingStart = requested
         } else {
+            resumeAfterCameraConsent = false
             if (requested.mode == Mode.GUIDE) GuideRouteHandoff.cancelPending()
             val microphone = requested.mode == Mode.SOUND
             val permission = if (microphone) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA
@@ -1346,6 +1475,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        if (waitingSetup) { waitingSetup = false; listenForSetup() }
         if (monitoring.mode != Mode.IDLE) {
             main.removeCallbacks(statusTick)
             main.post(statusTick)
@@ -1363,7 +1493,7 @@ class MainActivity : Activity() {
         pendingStart?.let { request -> pendingStart = null; activateMode(request) }
         if (pendingVoiceStart) {
             pendingVoiceStart = false
-            beginVoice()
+            if (sessionPermission) beginSession() else beginVoice()
         }
         if (pendingGuideVoiceStart) {
             pendingGuideVoiceStart = false
@@ -1386,6 +1516,11 @@ class MainActivity : Activity() {
     override fun onPause() {
         inlineGuideVoice?.dismiss()
         resumed = false
+        if (setupInput != null) {
+            setupToken++
+            setupInput?.cancel()
+            runtime.cancelAssistantSpeech()
+        }
         main.removeCallbacks(statusTick)
         if (::router.isInitialized) {
             cancelVoice(false)
@@ -1399,6 +1534,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        resumeAfterCameraConsent = false
         if (::router.isInitialized) pauseScreenModes()
         super.onStop()
     }
@@ -1428,6 +1564,7 @@ class MainActivity : Activity() {
         private const val MODE_PERMISSION = 20
         private const val VOICE_PERMISSION = 21
         private const val GUIDE_VOICE_PERMISSION = 22
+        private const val SETUP_PERMISSION = 23
     }
 }
 

@@ -22,6 +22,8 @@ import org.guideagent.assistant.MessageRole
 import org.guideagent.assistant.RECENT_MESSAGE_LIMIT
 import org.guideagent.assistant.RequestSource
 import org.guideagent.core.AssistancePersonalization
+import org.guideagent.core.AssistanceNeed
+import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AssistantInput
 import org.guideagent.core.Haptic
 import org.guideagent.core.Mode
@@ -37,6 +39,8 @@ internal class AssistantPanel(
     onTouchCue: (Haptic) -> Boolean,
     hasVibrator: Boolean,
     onMode: (Mode) -> Unit,
+    private val onShortcut: (AdditionalTool) -> Unit,
+    private val onConversation: () -> Unit,
     onMoreTools: () -> Unit,
     onHelp: () -> Unit,
     onLeaveChat: () -> Unit
@@ -46,6 +50,20 @@ internal class AssistantPanel(
     private val homeList = ui.column()
     private val toolsHeading = ui.label("Choose a tool", 28, ui.primary, true)
     private val tools = ui.card(padding = 3)
+    private val shortcut = ui.column()
+    fun openVoiceSession() {
+        showConversation()
+        onConversation()
+    }
+    private val voiceSession = ui.button("Start voice control", true, ::openVoiceSession).apply {
+        ui.setButtonIcon(this, R.drawable.ic_mic, ui.panel)
+        contentDescription = "Start continuous English voice control while Guide Agent is open. Say stop to finish."
+    }
+    private var supportsConversation = false
+    private val otherModes = ui.textButton("Other modes") {
+        choosingAnother = !choosingAnother
+        updateToolList()
+    }
     private var activeMode = Mode.IDLE
     private var choosingAnother = false
     private val changeTool = ui.button("Change tool", false) {
@@ -64,7 +82,7 @@ internal class AssistantPanel(
 
     private fun openRequestTapped() {
         showConversation()
-        if (preferredInput == AssistantInput.VOICE_FIRST && voiceAvailable) onVoice()
+        if (preferredInput == AssistantInput.VOICE_FIRST && voiceAvailable && !supportsConversation) onVoice()
         else input.post {
             if (chat.isShown && input.requestFocus()) {
                 context.getSystemService(InputMethodManager::class.java)?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
@@ -125,6 +143,23 @@ internal class AssistantPanel(
 
     private fun updateToolList() {
         val haptic = preferredInput == AssistantInput.HAPTIC_FIRST
+        val idle = activeMode == Mode.IDLE
+        val preferred = profile?.let(AssistancePersonalization::recommendedModes) ?: modeButtons.keys.toList()
+        val filtered = !haptic && idle && preferred.size < modeButtons.size
+        otherModes.visibility = if (filtered) View.VISIBLE else View.GONE
+        otherModes.text = if (choosingAnother) "Hide other modes" else "Other modes"
+        for ((mode, button) in modeButtons) {
+            button.visibility = if (!filtered || mode in preferred || choosingAnother) View.VISIBLE else View.GONE
+        }
+        shortcut.visibility = if (idle && !choosingAnother) View.VISIBLE else View.GONE
+        voiceSession.visibility = if (preferredInput == AssistantInput.VOICE_FIRST && supportsConversation &&
+            activeMode != Mode.SOUND) View.VISIBLE else View.GONE
+        toolsHeading.text = when {
+            !filtered -> "Choose a tool"
+            preferredInput == AssistantInput.VOICE_FIRST -> "How can I help?"
+            profile?.assistanceNeeds?.contains(AssistanceNeed.HEARING) == true -> "Sounds and speech"
+            else -> "Your tools"
+        }
         tactile.view.visibility = if (haptic) View.VISIBLE else View.GONE
         toolsHeading.visibility = if (!haptic && activeMode == Mode.IDLE) View.VISIBLE else View.GONE
         tools.visibility = if (!haptic && (activeMode == Mode.IDLE || choosingAnother)) View.VISIBLE else View.GONE
@@ -142,8 +177,11 @@ internal class AssistantPanel(
         }
         ui.addBlock(homeList, tactile.view, 4)
         ui.addBlock(homeList, toolsHeading, 8)
+        homeList.addView(voiceSession)
         homeList.addView(changeTool)
         homeList.addView(tools)
+        homeList.addView(shortcut)
+        homeList.addView(otherModes)
         ui.addBlock(homeList, openRequest, 12)
         val links = LinearLayout(context)
         val cfg = context.resources.configuration
@@ -194,18 +232,22 @@ internal class AssistantPanel(
             profile?.language != updated.language) {
             val order = (AssistancePersonalization.recommendedModes(updated) + modeButtons.keys).distinct()
             tools.removeAllViews()
-            for ((index, mode) in order.withIndex()) {
-                if (index > 0) tools.addView(View(context).apply {
-                    setBackgroundColor(ui.divider)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(-1, ui.dp(1)).apply {
-                    marginStart = ui.dp(64)
-                    marginEnd = ui.dp(12)
-                })
+            for (mode in order) {
                 val button = modeButtons.getValue(mode)
                 button.text = AssistantLanguage.prompt(updated, mode)
                 ui.styleModeRow(button, mode, mode == activeMode)
                 tools.addView(button, LinearLayout.LayoutParams(-1, -2))
+            }
+            shortcut.removeAllViews()
+            val quickTool = when {
+                updated.assistanceNeeds.containsAll(setOf(AssistanceNeed.VISION, AssistanceNeed.HEARING)) -> AdditionalTool.BRAILLE
+                AssistanceNeed.HEARING in updated.assistanceNeeds -> AdditionalTool.COMMUNICATE
+                AssistanceNeed.VISION in updated.assistanceNeeds -> AdditionalTool.READ
+                AssistanceNeed.MOBILITY in updated.assistanceNeeds -> AdditionalTool.ROUTE
+                else -> null
+            }
+            quickTool?.let { tool ->
+                shortcut.addView(ui.button(tool.title, false) { onShortcut(tool) })
             }
         }
         if (preferredInput != updated.assistantInput) {
@@ -219,12 +261,20 @@ internal class AssistantPanel(
         }
         profile = updated
         updateToolList()
+        updateRequestButton()
     }
 
-    fun updateVoice(active: Boolean, note: String, available: Boolean = voiceAvailable) {
+    fun updateVoice(active: Boolean, note: String, available: Boolean = voiceAvailable,
+                    continuous: Boolean = supportsConversation, inSession: Boolean = false) {
         voiceAvailable = available
+        supportsConversation = continuous
+        updateToolList()
         updateRequestButton()
-        voiceButton.text = if (active) "Cancel voice request" else "Speak a request"
+        voiceButton.text = when {
+            inSession -> "Stop voice control"
+            active -> "Cancel voice request"
+            else -> "Speak a request"
+        }
         voiceButton.visibility = if (available || active) View.VISIBLE else View.GONE
         ui.setButtonIcon(voiceButton, if (active) R.drawable.ic_stop else R.drawable.ic_mic, ui.primary)
         voiceNote.text = note
@@ -232,9 +282,16 @@ internal class AssistantPanel(
     }
 
     private fun updateRequestButton() {
-        val voice = preferredInput == AssistantInput.VOICE_FIRST && voiceAvailable
-        openRequest.text = if (voice) "Speak a request" else "Ask Guide Agent"
-        ui.setButtonIcon(openRequest, if (voice) R.drawable.ic_mic else R.drawable.ic_assistant_tab, ui.panel)
+        val voice = preferredInput == AssistantInput.VOICE_FIRST && voiceAvailable && !supportsConversation
+        openRequest.text = when {
+            voice -> "Speak a request"
+            preferredInput == AssistantInput.VOICE_FIRST && supportsConversation -> "Type a request"
+            profile?.assistanceNeeds?.contains(AssistanceNeed.HEARING) == true -> "Type a request"
+            else -> "Ask Guide Agent"
+        }
+        ui.styleButton(openRequest, voiceSession.visibility != View.VISIBLE)
+        ui.setButtonIcon(openRequest, if (voice) R.drawable.ic_mic else R.drawable.ic_assistant_tab,
+            if (voiceSession.visibility == View.VISIBLE) ui.primary else ui.panel)
         val aboveTools = homeList.indexOfChild(openRequest) < homeList.indexOfChild(tools)
         if (voice != aboveTools) {
             homeList.removeView(openRequest)

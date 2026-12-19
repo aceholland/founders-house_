@@ -18,6 +18,8 @@
     .intro { font-size: 1.2rem; max-width: 32ch; margin: 1.5rem 0; }
     a { color: #593143; text-underline-offset: .2em; }
     .download { display: inline-flex; min-height: 3.5rem; padding: .85rem 1.5rem; align-items: center; justify-content: center; background: #24221f; border-radius: .85rem; color: white; font-weight: 700; text-decoration: none; }
+    .browser { display:flex; width:fit-content; min-height:3.25rem; align-items:center; gap: .65rem; font-weight:700; color:#24221f; margin-bottom: .5rem; }
+    .browser::after { content:"↗"; font-size:1.2rem; }
     .download:hover, .download:focus-visible { background: #483344; }
     .file { font-size: .95rem; margin: .55rem 0 1.7rem; color: #514a46; }
     details { border-top: 1px solid #c9c2b7; }
@@ -41,9 +43,10 @@
 <body>
   <main>
     <header><img src="./guide-agent.png" alt="" width="48" height="48"><h1>Guide Agent</h1></header>
-    <p class="intro">Offline help with vision, hearing and hands-free control.</p>
-    <a class="download" aria-describedby="download-details" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.3/guide-agent-0.8.3-arm64.apk">Download for Android</a>
-    <p class="file" id="download-details">Version 0.8.3 · 212 MB · Android 8+</p>
+    <p class="intro">Choose voice, captions, touch or head gestures. Guide adapts to your preferences.</p>
+    <a class="browser" href="./app/">Open Guide in your browser</a>
+    <a class="download" aria-describedby="download-details" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.4/guide-agent-0.8.4-arm64.apk">Download for Android</a>
+    <p class="file" id="download-details">Version 0.8.4 · 212 MB · Android 8+</p>
     <details>
       <summary>Install or update</summary>
       <ol>
@@ -51,17 +54,23 @@
         <li>Tap <strong>Install</strong> or <strong>Update</strong>, then <strong>Open</strong>.</li>
       </ol>
       <p>If Android asks for permission, tap <strong>Settings</strong>, enable <strong>Allow from this source</strong>, then go back to the installer.</p>
-      <p>For phones that report an incompatible app, use the <a class="alternate" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.3/guide-agent-0.8.3-universal.apk">download for other processors (332 MB)</a>.</p>
+      <p>For phones that report an incompatible app, use the <a class="alternate" href="https://github.com/aceholland/founders-house_/releases/download/v0.8.4/guide-agent-0.8.4-universal.apk">download for other processors (332 MB)</a>.</p>
     </details>
     <details>
-      <summary>How to use Guide Agent</summary>
-      <p>Open Guide Agent and choose one of the three actions on the Assistant screen.</p>
+      <summary>Use the browser app offline</summary>
+      <p>Choose <strong>Open Guide in your browser</strong>. Pick your assistance needs, tap Continue, then Start using Guide. Open Settings and tap <strong>Download for offline use</strong>. Wait for the ready message before switching on airplane mode. Allow about 155 MB plus browser storage.</p>
+      <p>Use your browser menu to install Guide or add it to your home screen. The Android download also includes phone-wide gesture controls and local form tools.</p>
+    </details>
+    <details>
+      <summary>How to use Guide Agent on Android</summary>
+      <p>Open Guide Agent and select your assistance preferences. The Assistant screen shows your main tools first. Choose Other modes for the remaining actions.</p>
       <ol>
         <li><strong>Check obstacles ahead.</strong> Allow camera access. Hold the phone upright with its rear camera facing forward. Keep using your mobility aid.</li>
         <li><strong>Listen for sounds.</strong> Allow microphone access and keep Guide Agent open. Try playing a doorbell or horn from another device.</li>
         <li><strong>Start hands-free control.</strong> Follow the accessibility setup, return and tap the same action again. Allow camera access and face the front camera.</li>
       </ol>
       <p>Wait for the ready message. Tap <strong>Test feedback</strong> to check your selected outputs. Tap <strong>Change tool</strong> to switch or <strong>Stop</strong> to finish.</p>
+      <p>Choose <strong>Set up by voice</strong> during setup to speak your preferences. On supported phones, choose <strong>Start voice control</strong> and say “Start Guide”, “What is active?” or “Stop”.</p>
       <p>Open <strong>More assistance tools</strong> for reading, stories, Braille and forms. Or open <strong>Ask Guide Agent</strong>, type “Read printed text” and tap <strong>Send</strong>.</p>
       <p>Using the touch and vibration menu? Tap <strong>Next tool</strong> to cycle through Guide, Sound and Control, then tap the selected tool’s Start button.</p>
     </details>

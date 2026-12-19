@@ -32,9 +32,34 @@ internal fun buildKioskPanel(host: ToolActivity): LinearLayout = host.ui.column(
     val payment = buildPaymentPanel(host)
     val request = host.intent.getStringExtra(ToolActivity.EXTRA_REQUEST).orEmpty()
     val paymentFirst = Regex("""(?:\bpay(?:ment)?\b|भुगतान)""", RegexOption.IGNORE_CASE).containsMatchIn(request)
-    if (paymentFirst) addView(payment.view)
-    addView(buildTextScanner(host, true, payment))
-    if (!paymentFirst) addView(payment.view)
+    val switch = host.ui.button("", false) {}
+    lateinit var scanner: LinearLayout
+    fun showPayment(show: Boolean, userAction: Boolean) {
+        if (userAction) {
+            host.stopListening()
+            host.runtime.cancelAssistantSpeech()
+            host.clearResult()
+            host.status("")
+            host.bringIntoView(switch)
+        }
+        switch.text = if (show) "Switch to kiosk scanner" else "Switch to payment review"
+        scanner.visibility = if (show) View.GONE else View.VISIBLE
+        payment.view.visibility = if (show) View.VISIBLE else View.GONE
+    }
+    val form = KioskPaymentForm(payment.view) { proposal ->
+        showPayment(true, true)
+        payment.open(proposal)
+    }
+    scanner = buildTextScanner(host, true, form)
+    switch.setOnClickListener {
+        if (host.cameraRunning()) {
+            host.status("Stop the camera before switching tasks.")
+        } else showPayment(payment.view.visibility != View.VISIBLE, true)
+    }
+    addView(switch)
+    addView(scanner)
+    addView(payment.view)
+    showPayment(paymentFirst, false)
 }
 
 private data class OcrRequest(val language: String, val advanced: Boolean, val singleLine: Boolean)
@@ -49,7 +74,6 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
         contentDescription = "Live camera preview in memory"
     }
     root.addView(preview, LinearLayout.LayoutParams(-1, ui.dp(220)))
-    root.addView(ui.label("Reading language", 19, ui.primary, true))
     val languageNames = listOf("English", "Hindi", "English and Hindi", "Tamil", "Telugu")
     val codes = listOf("eng", "hin", "eng+hin", "tam", "tel")
     val language = Spinner(host).apply {
@@ -63,14 +87,16 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             else -> 0
         })
     }
-    root.addView(language)
     val advanced = ui.checkBox(if (kiosk) "Use advanced OCR (experimental)"
-        else "Advanced OCR for handwriting and print (experimental)", false)
+        else "Advanced OCR for handwriting and print (experimental)",
+        host.intent.getStringExtra(ToolActivity.EXTRA_REQUEST)?.contains("handwriting", ignoreCase = true) == true)
     val singleLine = ui.checkBox("Single isolated line (advanced OCR)", false)
     val modelDescription = ui.label("", 16, ui.secondary).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     val recognitionOptions = ui.column().apply {
+        addView(ui.label("Reading language", 19, ui.primary, true))
+        addView(language)
         addView(advanced)
         addView(modelDescription)
         addView(singleLine)
@@ -102,7 +128,12 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
     val generation = AtomicInteger()
     val capture = AtomicBoolean(false)
     val requestedReading = AtomicReference(request())
+    val previewButton = ui.button("Start camera", false) {}
     var running = false
+    fun setRunning(value: Boolean) {
+        running = value
+        previewButton.text = if (value) "Stop camera" else "Start camera"
+    }
     var kioskLines = emptyList<OcrLine>()
     var kioskReadAt = 0L
     var clearKioskTarget = {}
@@ -138,6 +169,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
                     host.status(note)
                 }
             }
+            if (!kiosk || guided?.active != true) host.revealResult()
         }, {
             host.status("Text recognition failed. Try a smaller capture or another reading model.")
         })
@@ -150,13 +182,14 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             clearKioskTarget()
             guided?.clearReading()
             val token = generation.incrementAndGet()
-            running = true
+            setRunning(true)
             requestedReading.set(request())
             capture.set(captureImmediately)
             val readyAt = SystemClock.uptimeMillis() + 900L
             host.runtime.cancelAssistantSpeech()
             host.clearResult()
-            host.startCamera(front = false, maxSide = 1440, intervalMs = 250, preview = preview) frame@{ bitmap, now ->
+            host.startCamera(front = false, maxSide = 1440, intervalMs = 250, preview = preview,
+                onFailure = { capture.set(false); setRunning(false) }) frame@{ bitmap, now ->
                 if (generation.get() != token || now < readyAt || !capture.compareAndSet(true, false)) return@frame
                 val selected = requestedReading.get()
                 host.status("Reading on-device…")
@@ -165,7 +198,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
                 }
                 host.runOnUiThread {
                     if (generation.get() != token || host.isFinishing) return@runOnUiThread
-                    running = false
+                    setRunning(false)
                     host.stopCamera()
                     displayReading(reading, selected.language, fromCamera = true)
                 }
@@ -181,7 +214,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             cancelCapture = {
                 generation.incrementAndGet()
                 capture.set(false)
-                running = false
+                setRunning(false)
                 host.stopCamera()
                 kioskLines = emptyList()
                 kioskReadAt = 0L
@@ -192,25 +225,37 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             }).also { root.addView(it.view, 0) }
     }
 
-    root.addView(ui.button(if (kiosk) "Read screen now" else "Capture and read", true) {
+    fun readNow() {
+        if (!root.isShown) return
         if (!running || !host.cameraRunning()) startCamera(captureImmediately = true)
         else {
             requestedReading.set(request())
             capture.set(true)
             host.status("Capturing the next camera frame.")
         }
-    })
-    root.addView(ui.button("Start camera", false) {
+    }
+    root.addView(ui.button(if (kiosk) "Read screen now" else "Capture and read", true, ::readNow))
+    if (kiosk) host.onVoiceLaunch("read kiosk", "read kiosk screen") { root.post { readNow() } }
+    else {
+        host.onVoiceLaunch("read this", "read text", "read handwriting", "read notes", "read this sign",
+            "scan document", "read document", "read printed text", "यह पढ़ो") { root.post { readNow() } }
+        host.voiceAction("capture", "capture and read", "read this", "यह पढ़ो", action = ::readNow)
+        host.voiceAction("read aloud", "read text aloud") {
+            val text = extracted.text.toString().trim()
+            if (text.isBlank()) host.result("Capture or enter text first.")
+            else host.speak(text, ocrSpeechLanguage(request().language, text))
+        }
+    }
+    previewButton.setOnClickListener {
         capture.set(false)
-        startCamera()
-    })
-    root.addView(ui.button("Stop camera", false) {
-        generation.incrementAndGet()
-        capture.set(false)
-        running = false
-        host.stopCamera()
-        host.status("Camera stopped.")
-    })
+        if (running) {
+            generation.incrementAndGet()
+            setRunning(false)
+            host.stopCamera()
+            host.status("Camera stopped.")
+        } else startCamera()
+    }
+    root.addView(previewButton)
     root.addView(ui.button("Read a selected image", false) {
         kioskLines = emptyList()
         kioskReadAt = 0L
@@ -218,7 +263,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
         guided?.clearReading()
         generation.incrementAndGet()
         capture.set(false)
-        running = false
+        setRunning(false)
         host.stopCamera()
         host.pickDocument("image/*") { uri ->
             val token = generation.incrementAndGet()
@@ -250,8 +295,14 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
     root.addView(ui.button("Correct by voice", false) {
         generation.incrementAndGet()
         capture.set(false)
-        running = false
-        host.listenTranscript { text -> extracted.setText(text) }
+        setRunning(false)
+        host.stopCamera()
+        host.listenTranscript { text ->
+            extracted.setText(text)
+            host.clearResult()
+            host.status("Text updated. Check the new wording.")
+            host.bringIntoView(extracted)
+        }
     })
     if (kiosk) {
         val targetCard = ui.card(ui.roseLight)
@@ -285,7 +336,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
         })
         targetCard.addView(ui.button("Locate label in last reading", true, ::locate))
         targetCard.addView(result)
-        ui.addBlock(root, targetCard)
+        host.addOptions(root, "label finder", targetCard)
         host.addCleanup {
             kioskLines = emptyList()
             kioskReadAt = 0L
@@ -301,15 +352,20 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             host.stopCamera()
             generation.incrementAndGet()
             capture.set(false)
-            running = false
+            setRunning(false)
             host.pickDocument("text/plain") { uri ->
                 runCatching { readLocalText(host, uri, MAX_READING * 4).also {
                     require(it.length <= MAX_READING && it.isNotBlank()) { "Choose text up to 16,000 characters." }
-                } }.onSuccess { extracted.setText(it); confidence.text = ""; host.status("Text document opened.") }
+                } }.onSuccess {
+                    extracted.setText(it)
+                    confidence.text = ""
+                    host.result(it, speechLanguage = ocrSpeechLanguage(request().language, it))
+                    host.revealResult()
+                }
                     .onFailure { host.status("Choose a local UTF-8 text document of up to 16,000 characters.") }
             }
         })
-        ui.addBlock(root, readingCompanion(host, extracted) { request().language })
+        host.addOptions(root, "study tools", readingCompanion(host, extracted) { request().language })
         root.addView(ui.button("Save edited text to assistant history", false) {
             val text = extracted.text.toString().trim()
             if (text.isBlank()) host.status("There is no text to save.")
@@ -339,7 +395,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
     host.addCleanup {
         generation.incrementAndGet()
         capture.set(false)
-        running = false
+        setRunning(false)
     }
     return root
 }

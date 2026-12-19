@@ -1,8 +1,12 @@
 package org.guideagent.modules.extended
 
 import android.app.Activity
+import android.app.Instrumentation
 import android.app.UiAutomation
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.InputDevice
@@ -17,13 +21,17 @@ import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.guideagent.core.AdditionalTool
 import org.guideagent.ui.ToolActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class ToolDirectoryAndroidTest {
@@ -44,28 +52,34 @@ class ToolDirectoryAndroidTest {
             for ((group, choices) in groups) {
                 for (tool in choices) {
                     hub.onActivity { it.button(group).performClick() }
-                    val launched = instrumentation.addMonitor(ToolActivity::class.java.name, null, false)
-                    try {
-                        tapDialogChoice(tool.title)
-                        val screen = requireNotNull(instrumentation.waitForMonitorWithTimeout(launched, 10_000)) {
-                            "The directory did not open " + tool.title
-                        }
-                        instrumentation.waitForIdleSync()
+                    tapDialogChoice(tool.title)
+                    // The directory and destination are instances of the same class. A
+                    // delayed onResume from the previous Back must not count as navigation.
+                    val deadline = SystemClock.elapsedRealtime() + 12_000
+                    var opened: ToolActivity? = null
+                    while (opened == null && SystemClock.elapsedRealtime() < deadline) {
                         instrumentation.runOnMainSync {
-                            try {
-                                assertEquals(tool.name, screen.intent.getStringExtra(ToolActivity.EXTRA_TOOL))
-                                assertTrue("Missing tool heading: " + tool.title, screen.hasLabel(tool.title))
-                                assertTrue("No tool actions: " + tool.title, screen.widgets()
-                                    .filterIsInstance<Button>().any { it.isShown && it.text != "Back" })
-                                screen.button("Back").performClick()
-                            } finally {
-                                if (!screen.isFinishing) screen.finish()
-                            }
+                            opened = ActivityLifecycleMonitorRegistry.getInstance()
+                                .getActivitiesInStage(Stage.RESUMED)
+                                .filterIsInstance<ToolActivity>()
+                                .firstOrNull { !it.isFinishing && it.intent.getStringExtra(ToolActivity.EXTRA_TOOL) != AdditionalTool.HUB.name }
                         }
-                        instrumentation.waitForIdleSync()
-                    } finally {
-                        instrumentation.removeMonitor(launched)
+                        if (opened == null) SystemClock.sleep(80)
                     }
+                    val screen = requireNotNull(opened) { "The directory did not open " + tool.title }
+                    instrumentation.waitForIdleSync()
+                    instrumentation.runOnMainSync {
+                        try {
+                            assertEquals(tool.name, screen.intent.getStringExtra(ToolActivity.EXTRA_TOOL))
+                            assertTrue("Missing tool heading: " + tool.title, screen.hasLabel(tool.title))
+                            assertTrue("No tool actions: " + tool.title, screen.widgets()
+                                .filterIsInstance<Button>().any { it.isShown && it.text != "Back" })
+                            screen.button("Back").performClick()
+                        } finally {
+                            if (!screen.isFinishing) screen.finish()
+                        }
+                    }
+                    instrumentation.waitForIdleSync()
                 }
                 hub.onActivity { assertTrue(it.button(group).isShown) }
             }
@@ -124,6 +138,117 @@ class ToolDirectoryAndroidTest {
                 }
             }
         }
+    }
+
+    @Test fun importedTextCanBeExpandedAndSearchedWithoutOpeningTheCamera() {
+        val file = File.createTempFile("reading-", ".txt", instrumentation.targetContext.cacheDir)
+        val passage = (1..12).joinToString("\n") { "The garden has $it birds." }
+        file.writeText(passage)
+        val picker = instrumentation.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addDataType("text/plain")
+        }, Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(file))), true)
+        try {
+            open(AdditionalTool.READ).use { screen ->
+                screen.onActivity { it.button("Open a local text document").performClick() }
+                screen.awaitVisible { it.hasLabel("Read full result") }
+                screen.onActivity { host ->
+                    host.button("Read full result").performClick()
+                    assertTrue(host.hasLabel("Shorten result"))
+                    assertTrue(host.hasLabel(passage))
+                    host.button("Shorten result").performClick()
+                    host.button("Show study tools").performClick()
+                    host.button("Read key passages").performClick()
+                }
+                screen.awaitVisible { host -> host.widgets().filterIsInstance<TextView>()
+                    .any { it.isShown && it.text.startsWith("Passage ") && it.text.contains("birds.") } }
+                assertEquals(1, picker.hits)
+            }
+        } finally {
+            instrumentation.removeMonitor(picker)
+            file.delete()
+        }
+    }
+
+    @Test fun optionalSectionsExpandAndReturnToThePrimaryAction() {
+        for ((tool, section, detail) in listOf(
+            Triple(AdditionalTool.COMMUNICATE, "sign training", "Teach a sign phrase"),
+            Triple(AdditionalTool.SOUND_TRAINER, "personal sound training", "Teach a personal sound"),
+            Triple(AdditionalTool.SOCIAL, "known people", "Known people"),
+            Triple(AdditionalTool.SCENE, "scene memory", "Saved sightings"),
+            Triple(AdditionalTool.SIGNS, "personal phrase videos", "Personal phrase videos"),
+            Triple(AdditionalTool.ROUTE, "local reports and wheelchair motion", "Local accessibility reports")
+        )) open(tool).use { screen ->
+            screen.onActivity { host ->
+                assertFalse(host.hasLabel(detail))
+                host.button("Show $section").performClick()
+                assertTrue(host.hasLabel(detail))
+                host.button("Hide $section").performClick()
+                assertFalse(host.hasLabel(detail))
+            }
+        }
+    }
+
+    @Test fun switchingBetweenKioskAndPaymentShowsOnlyTheSelectedTask() {
+        open(AdditionalTool.KIOSK).use { screen ->
+            screen.onActivity { host ->
+                assertTrue(host.hasLabel("Read screen now"))
+                assertFalse(host.hasLabel("Payment review"))
+                host.button("Switch to payment review").performClick()
+                assertFalse(host.hasLabel("Read screen now"))
+                assertTrue(host.hasLabel("Payment review"))
+                host.button("Practise reviewing payment").performClick()
+                assertTrue(host.hasLabel("Enter a valid UPI ID, recipient name and positive rupee amount."))
+                host.button("Switch to kiosk scanner").performClick()
+                assertTrue(host.hasLabel("Read screen now"))
+                assertFalse(host.hasLabel("Payment review"))
+            }
+        }
+    }
+
+    @Test fun aSpokenStoryRequestStartsPlaybackOnceAndCanBePaused() {
+        ActivityScenario.launch<ToolActivity>(Intent(instrumentation.targetContext, ToolActivity::class.java)
+            .putExtra(ToolActivity.EXTRA_TOOL, AdditionalTool.STORIES.name)
+            .putExtra(ToolActivity.EXTRA_REQUEST, "Tell me a story")
+            .putExtra(ToolActivity.EXTRA_VOICE_REQUEST, true)).use { screen ->
+            screen.awaitVisible { it.hasLabel("Pause story") }
+            screen.onActivity {
+                it.button("Pause story").performClick()
+                assertTrue(it.hasLabel("Play story"))
+            }
+            screen.recreate()
+            screen.onActivity { assertFalse(it.hasLabel("Pause story")) }
+        }
+    }
+
+    @Test fun explicitSpokenSceneRequestUsesTheEmulatorCameraAndReturnsToIdle() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("runGuideCamera") == "true")
+        assumeTrue(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
+        ActivityScenario.launch<ToolActivity>(Intent(instrumentation.targetContext, ToolActivity::class.java)
+            .putExtra(ToolActivity.EXTRA_TOOL, AdditionalTool.SCENE.name)
+            .putExtra(ToolActivity.EXTRA_REQUEST, "Describe surroundings")
+            .putExtra(ToolActivity.EXTRA_VOICE_REQUEST, true)).use { screen ->
+            screen.awaitVisible(30_000) { host -> host.widgets().filterIsInstance<TextView>()
+                .any { it.isShown && it.text.startsWith("Rear camera snapshot.") } }
+            screen.onActivity {
+                assertTrue(it.hasLabel("Describe current scene"))
+                assertTrue(it.hasLabel("Ask about this scene"))
+                it.button("What is closest?").performClick()
+            }
+            screen.recreate()
+            screen.onActivity { assertFalse(it.hasLabel("Cancel scene capture")) }
+        }
+    }
+
+    private fun ActivityScenario<ToolActivity>.awaitVisible(timeoutMs: Long = 8000, ready: (ToolActivity) -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < until) {
+            var visible = false
+            onActivity { visible = ready(it) }
+            if (visible) return
+            SystemClock.sleep(100)
+        }
+        error("Expected tool response did not appear in $timeoutMs ms")
     }
 
     private fun open(tool: AdditionalTool): ActivityScenario<ToolActivity> =

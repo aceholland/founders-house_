@@ -56,7 +56,15 @@ internal fun directionFromCenter(x: Float): Direction = when {
     else -> Direction.AHEAD
 }
 
-internal data class RecentGuideFrame(val snapshot: SceneSnapshot, val ageMillis: Long)
+internal data class RecentGuideFrame(val snapshot: SceneSnapshot, val ageMillis: Long) {
+    /** Passive readout only. It must never certify that a path is open. */
+    fun viewStatus(): String {
+        if (ageMillis !in 0L..1_500L) return "Waiting for a fresh camera image."
+        val item = snapshot.objects.firstOrNull { it.direction == Direction.AHEAD }
+            ?: snapshot.objects.firstOrNull() ?: return "No object recognized yet."
+        return "In view: ${item.label}, ${item.direction.spoken}."
+    }
+}
 
 /** Allows the Scene tool to reuse the immediately preceding Guide frame after Guide stops. */
 internal object RecentGuideScene {

@@ -15,6 +15,7 @@ internal class KioskWorkflowPanel(
 ) {
     private val ui = host.ui
     private var goal: KioskGoal? = null
+    val active: Boolean get() = goal != null
     private var requestedLabel: String? = null
     private var paymentOffer: PaymentReview? = null
     private var offerDeadline = 0L
@@ -113,6 +114,7 @@ internal class KioskWorkflowPanel(
         }
         guidance.text = if (paymentOffer == null) message else "$message A recipient, UPI ID and rupee amount are available for review."
         host.result(guidance.text.toString())
+        host.bringIntoView(guidance)
         return true
     }
 

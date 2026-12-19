@@ -32,6 +32,8 @@ private class BraillePanel(private val host: ToolActivity) {
         id = View.generateViewId()
         hint = "Type or paste English or Hindi text"
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        isSaveEnabled = false
+        imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         setTextColor(ui.primary)
         setHintTextColor(ui.secondary)
         textSize = 18f
@@ -146,10 +148,10 @@ private class BraillePanel(private val host: ToolActivity) {
             addWeighted(next)
         })
         reader.addView(statusButton)
-        reader.addView(ui.label("Feel cell status gives a short pulse for a symbol, a medium pulse for a space, or a long pulse for an unsupported character. Unsupported characters occupy their own position and never activate a dot.", 16, ui.secondary))
+        host.addOptions(reader, "pulse guide", ui.label("Feel cell status gives a short pulse for a symbol, a medium pulse for a space, or a long pulse for an unsupported character. Unsupported characters occupy their own position and never activate a dot.", 16, ui.secondary))
         ui.addBlock(view, reader)
         if (alertCard.parent == null) host.addOptions(view, "sensor alerts", alertCard)
-        view.addView(ui.label("Supports basic English UEB and Hindi Bharati 2.1 letters, common conjuncts, numbers and punctuation. Other scripts, contractions and specialized notation may need a full translation tool. This touchscreen vibration reader needs a user who can locate its six touch areas and has a working device vibrator.", 16, ui.secondary))
+        host.addOptions(view, "supported Braille", ui.label("Supports basic English UEB and Hindi Bharati 2.1 letters, common conjuncts, numbers and punctuation. Other scripts, contractions and specialized notation may need a full translation tool. This touchscreen vibration reader needs a user who can locate its six touch areas and has a working device vibrator.", 16, ui.secondary))
         updateAlertAvailability()
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {

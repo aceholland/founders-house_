@@ -33,7 +33,9 @@ internal class SingleFrameCapture<T>(
         main.postDelayed(deadline, 20_000L)
         try {
             var nextFrameAt = Long.MAX_VALUE
-            host.startCamera(front = front, maxSide = maxSide, onFrame = { bitmap, now ->
+            host.startCamera(front = front, maxSide = maxSide, onFailure = { error ->
+                complete(attempt, Result.failure(IllegalStateException(error)))
+            }, onFrame = { bitmap, now ->
                 // Allow initial camera exposure a few frames to settle.
                 if (nextFrameAt == Long.MAX_VALUE) nextFrameAt = now + 350L
                 if (now >= nextFrameAt && attempt.compareAndSet(true, false)) {

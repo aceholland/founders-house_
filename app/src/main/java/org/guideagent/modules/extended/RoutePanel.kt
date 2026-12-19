@@ -67,6 +67,9 @@ private class RoutePanel(private val host: ToolActivity) {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         setTextIsSelectable(true)
     }
+    private val routeSteps = ui.label("", 17, ui.primary).apply { setTextIsSelectable(true) }
+    private val stepControls = ui.column()
+    private val navigationCard = ui.card()
     private val reportEdge = suggestionInput("Segment ID or description")
     private val reportKind = spinner(reportKinds.map { it.title })
     private val expiry = spinner(expiryDays.map { if (it == 1) "1 day" else "$it days" })
@@ -154,19 +157,21 @@ private class RoutePanel(private val host: ToolActivity) {
         planCard.addField("Start place or node ID", startInput)
         planCard.addField("Destination place or node ID", endInput)
         planCard.addField("Mobility profile", profile)
-        planCard.addView(ui.label("The profile supplies editable example preferences. Enter the maximum grades and barriers you are comfortable with.", 16, ui.secondary))
-        planCard.addField("Maximum uphill grade (%)", uphill)
-        planCard.addField("Maximum downhill grade (%)", downhill)
-        planCard.addField("Minimum clear path width (meters, optional)", minimumWidth)
-        planCard.addView(allowSteps)
-        planCard.addView(allowCurbs)
-        planCard.addView(allowUnknown)
+        host.addOptions(planCard, "slope, width and barriers", ui.column().apply {
+            addField("Maximum uphill grade (%)", uphill)
+            addField("Maximum downhill grade (%)", downhill)
+            addField("Minimum clear path width (meters, optional)", this@RoutePanel.minimumWidth)
+            addView(allowSteps)
+            addView(allowCurbs)
+            addView(allowUnknown)
+        })
         planCard.addView(planButton)
         planCard.addView(routeOutput)
+        host.addOptions(stepControls, "route steps", routeSteps)
+        planCard.addView(stepControls)
         planCard.addView(ui.label("Route estimates use stored map attributes and confirmed observations. Check path conditions during travel.", 16, ui.secondary))
         ui.addBlock(view, planCard)
 
-        val navigationCard = ui.card()
         navigationCard.addView(ui.label("GPS route progress", 22, ui.primary, heading = true))
         navigationCard.addView(ui.label("Use precise GPS while this screen is open. Position and direction are estimates from the mapped path. Progress pauses for inaccurate, unclear or off-route fixes. Check crossings, obstacles and path conditions in your surroundings.", 16, ui.secondary))
         navigationCard.addView(startGpsButton)
@@ -213,8 +218,15 @@ private class RoutePanel(private val host: ToolActivity) {
         reportCard.addView(shareSegmentButton)
         reportCard.addView(clearContextButton)
         reportCard.addView(guideContextText)
-        ui.addBlock(view, reportCard)
-        ui.addBlock(view, exchange.view)
+        host.addOptions(view, "local reports and wheelchair motion", reportCard,
+            canClose = { !capture.running && !motion.running })
+        host.addOptions(view, "report file exchange", exchange.view)
+        host.voiceAction("plan route", "plan accessible route") {
+            if (busy) host.result("Wait for the map to finish loading.") else plan()
+        }
+        host.voiceAction("read steps", "read directions") {
+            host.speak(routeSteps.text.toString().ifBlank { "Plan a route first." })
+        }
 
         expiry.setSelection(1)
         val startingProfile = configuredMobilityProfile() ?: profiles.first()
@@ -370,6 +382,8 @@ private class RoutePanel(private val host: ToolActivity) {
         RouteGuideContext.clearGps(gpsOwner)
         val prompt = "Choose places and preferences, then plan a route."
         if (routeOutput.text.toString() != prompt) routeOutput.text = prompt
+        routeSteps.text = ""
+        stepControls.visibility = View.GONE
         showGpsText(if (graph.example) "GPS is unavailable for the synthetic example." else
             "Plan a route on the imported graph to use GPS progress.")
         updateNavigationButtons()
@@ -381,6 +395,8 @@ private class RoutePanel(private val host: ToolActivity) {
             .forEach { it.isEnabled = !busy }
         saveReportButton.isEnabled = !busy && !capture.running
         savedButton.isEnabled = !busy && store.hasGraph()
+        savedButton.visibility = if (store.hasGraph()) View.VISIBLE else View.GONE
+        exampleButton.visibility = if (graph.example) View.GONE else View.VISIBLE
         captureButton.isEnabled = !busy && !graph.example
         motionButton.isEnabled = !busy && !graph.example
         recentGuideButton.isEnabled = !busy && !graph.example && !capture.running
@@ -418,7 +434,8 @@ private class RoutePanel(private val host: ToolActivity) {
                 if (!host.isDestroyed && !host.isFinishing) {
                     outcome.onSuccess {
                         selectGraph(it)
-                        host.status("Imported graph ready. Choose start and destination nodes.")
+                        host.status(if (it.id == CUBBON_PARK_ID) "Map ready. Review the selected places and route preferences."
+                            else "Map ready. Choose start and destination places.")
                     }.onFailure {
                         setBusy(false)
                         host.status("Could not load graph. ${it.message?.take(220) ?: "Check the OSM XML or OpenSidewalks format."}")
@@ -438,6 +455,8 @@ private class RoutePanel(private val host: ToolActivity) {
             return
         }
         val preferences = currentPreferences() ?: return
+        routeSteps.text = ""
+        stepControls.visibility = View.GONE
         if (gps.running) stopGps("A new route is being planned.")
         planned = null
         matcher = null
@@ -457,6 +476,7 @@ private class RoutePanel(private val host: ToolActivity) {
             val message = "$routeSource. No connected route meets these preferences and active reports. Try another destination or review the selected conditions."
             routeOutput.text = message
             host.result(message, saveToHistory = true)
+            host.bringIntoView(routeOutput)
             return
         }
         planned = PlannedRoute(calculated, preferences, reports)
@@ -483,13 +503,13 @@ private class RoutePanel(private val host: ToolActivity) {
                 "${number(step.edge.lengthMeters)} meters. $incline.$width Segment ${step.edge.id}." +
                 if (step.warnings.isEmpty()) "" else " ${step.warnings.joinToString(". ")}."
         }
-        routeOutput.text = buildString {
-            append(summary)
-            if (directions.isNotEmpty()) append("\n\n" + directions.joinToString("\n\n"))
-        }
+        routeOutput.text = summary
+        routeSteps.text = directions.joinToString("\n\n")
+        stepControls.visibility = if (directions.isEmpty()) View.GONE else View.VISIBLE
         // Keep the spoken reply short enough for practical review, with the full segment list shown above.
         val spoken = if (calculated.warnings.isNotEmpty()) "$summary Review the segment details before travel." else summary
         host.result(spoken, saveToHistory = true)
+        host.bringIntoView(routeOutput)
     }
 
     private fun currentPreferences(): RoutePreferences? {
@@ -515,6 +535,7 @@ private class RoutePanel(private val host: ToolActivity) {
 
     private fun updateNavigationButtons() {
         val routeReady = !busy && planned != null && matcher != null && !graph.example
+        navigationCard.visibility = if (planned != null && !graph.example) View.VISIBLE else View.GONE
         startGpsButton.isEnabled = routeReady && !gps.running
         startGuideButton.isEnabled = routeReady
         stopGpsButton.isEnabled = gps.running

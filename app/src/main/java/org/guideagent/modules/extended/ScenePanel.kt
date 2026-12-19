@@ -57,6 +57,7 @@ private class ScenePanel(private val host: ToolActivity) {
         imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
     }
     private val sightings = ui.column()
+    private val conversation = ui.card().apply { visibility = View.GONE }
 
     private val capture = SingleFrameCapture(
         host,
@@ -85,13 +86,9 @@ private class ScenePanel(private val host: ToolActivity) {
     )
 
     init {
-        view.addView(ui.label("Hold the phone upright and point the rear camera at the scene. Directions refer to the camera view.", 18, ui.secondary))
+        view.addView(ui.label("Aim the rear camera. Directions follow the camera view.", 17, ui.secondary))
         view.addView(captureButton)
         view.addView(guideButton)
-        view.addView(ui.label("A recent Guide frame can include metric depth estimates. They describe the earlier view.", 16, ui.secondary))
-        view.addView(ui.button("Get help from a trusted contact", false, host::openTrustedContact))
-
-        val conversation = ui.card()
         conversation.addView(ui.label("Ask about the captured scene", 22, ui.primary, true))
         conversation.addView(ui.label("Ask where an object is, how far it is, how many were detected, or what changed in a revisit.", 16, ui.secondary))
         conversation.addView(question, LinearLayout.LayoutParams(-1, -2))
@@ -124,7 +121,24 @@ private class ScenePanel(private val host: ToolActivity) {
         })
         memory.addView(ui.button("Delete all sightings", false, ::confirmDeleteAll))
         memory.addView(sightings)
-        ui.addBlock(view, memory)
+        val request = host.intent.getStringExtra(ToolActivity.EXTRA_REQUEST)
+        val query = sceneMemoryQuery(request)
+        host.addOptions(view, "scene memory", memory, open = query != null ||
+            request?.contains("memory", ignoreCase = true) == true ||
+            request?.contains("remember", ignoreCase = true) == true)
+        view.addView(ui.button("Get help from a trusted contact", false, host::openTrustedContact))
+        host.voiceAction("describe", "describe again", "describe scene", "आस पास बताओ", action = ::captureScene)
+        host.voiceAction("closest", "what is closest") { askQuestion("What is closest?") }
+        host.voiceAction("what changed") { askQuestion("What changed?") }
+        host.voiceAction("ask a question", "ask") {
+            host.speakThenListen("What would you like to know about this scene?", { host.status(it) }) {
+                question.setText(it)
+                askQuestion(it)
+            }
+        }
+        host.onVoiceLaunch("describe scene", "describe the scene", "describe surroundings", "आस पास बताओ") {
+            captureScene()
+        }
 
         memoryToggle.setOnCheckedChangeListener { _, checked ->
             if (!changingPreference) {
@@ -172,15 +186,13 @@ private class ScenePanel(private val host: ToolActivity) {
         }
         updateSaveButton()
         updateRevisitStatus()
-        val request = host.intent.getStringExtra(ToolActivity.EXTRA_REQUEST)
-        val query = sceneMemoryQuery(request)
         if (query != null) {
             search.setText(query)
             lastQuery = query
             view.post { refreshSightings(query, announce = true) }
         } else {
             refreshSightings("")
-            if (requestsSceneDescription(request)) {
+            if (requestsSceneDescription(request) && !host.intent.getBooleanExtra(ToolActivity.EXTRA_VOICE_REQUEST, false)) {
                 view.post {
                     RecentGuideScene.recent(SystemClock.elapsedRealtime())?.let(::showGuideFrame)
                 }
@@ -197,6 +209,7 @@ private class ScenePanel(private val host: ToolActivity) {
         }
         host.withPermission(Manifest.permission.CAMERA) {
             latest = null
+            conversation.visibility = View.GONE
             unsavedSnapshot = false
             dialogue.reset()
             updateSaveButton()
@@ -207,10 +220,6 @@ private class ScenePanel(private val host: ToolActivity) {
     }
 
     private fun describeGuideFrame() {
-        latest = null
-        unsavedSnapshot = false
-        dialogue.reset()
-        updateSaveButton()
         val recent = RecentGuideScene.recent(SystemClock.elapsedRealtime())
         if (recent == null) {
             host.result("There is no recent Guide frame. Describe the current scene to identify objects without depth.")
@@ -232,12 +241,14 @@ private class ScenePanel(private val host: ToolActivity) {
 
     private fun showSnapshot(snapshot: SceneSnapshot, origin: String) {
         latest = snapshot
+        conversation.visibility = View.VISIBLE
         unsavedSnapshot = true
         dialogue.reset()
         updateSaveButton()
         val comparison = revisitDescription(snapshot)
         host.result("$origin\n${snapshot.description()}${comparison?.let { "\n\n$it" }.orEmpty()}")
         host.status("Scene description ready. Camera off.")
+        host.revealResult()
     }
 
     private fun updateSaveButton() {
@@ -257,7 +268,10 @@ private class ScenePanel(private val host: ToolActivity) {
             search.setText(recall)
             lastQuery = recall
             refreshSightings(recall, announce = true)
-        } else host.result(dialogue.answer(text, latest, baseline?.snapshot))
+        } else {
+            host.result(dialogue.answer(text, latest, baseline?.snapshot))
+            host.revealResult()
+        }
     }
 
     private fun selectRevisit(entry: SavedSighting? = null) {

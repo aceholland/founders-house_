@@ -32,6 +32,20 @@ object AssistancePersonalization {
         )
     }
 
+    /** Accept explicit setup choices only, including combinations such as "vision and hearing". */
+    fun spokenChoices(request: String): Set<AssistanceNeed> {
+        val words = request.lowercase().replace("deafblind", "deaf blind").split(Regex("[^a-z]+"))
+            .filter { it.isNotBlank() && it !in setOf("please", "and", "i", "am", "need", "help", "with", "assistance") }
+        val selected = mutableSetOf<AssistanceNeed>()
+        for (word in words) selected += when (word) {
+            "seeing", "vision", "blind" -> AssistanceNeed.VISION
+            "hearing", "deaf" -> AssistanceNeed.HEARING
+            "moving", "mobility" -> AssistanceNeed.MOBILITY
+            else -> return emptySet()
+        }
+        return selected
+    }
+
     fun recommendedModes(profile: Profile): List<Mode> {
         if (profile.assistanceNeeds.isEmpty()) return listOf(Mode.GUIDE, Mode.SOUND, Mode.CONTROL)
         val modes = AssistanceNeed.entries.filter { it in profile.assistanceNeeds }.map { it.mode }

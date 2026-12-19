@@ -46,6 +46,9 @@ class ControlService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
     private var nextSampleAt = 0L
+    private val frameTimeout = Runnable {
+        if (active) stopControl("No front camera frames. Close other camera apps, then start Control again.")
+    }
     private val dwell = PointerDwell()
     private var actionSequence = 0
     private val screenGrant = ScreenReadGrant(SystemClock::elapsedRealtime)
@@ -79,8 +82,9 @@ class ControlService : AccessibilityService() {
             createOverlays()
             active = true
             runtime.reportControl(true, "Hold your head neutral to calibrate the pointer.")
-            camera = HeadCamera(this, { runtime.profile }, { frame ->
-                main.post { if (active && token == generation) onPointer(frame) }
+            main.postDelayed(frameTimeout, 15_000L)
+            camera = HeadCamera(this, { runtime.profile }, { frame, calibrating ->
+                main.post { if (active && token == generation) onPointer(frame, calibrating) }
             }, { message ->
                 main.post {
                     if (token == generation) {
@@ -145,34 +149,43 @@ class ControlService : AccessibilityService() {
         stopButton = stop
     }
 
-    private fun onPointer(frame: PointerFrame?) {
+    private fun onPointer(frame: PointerFrame?, calibrating: Boolean) {
         val view = cursor ?: return
-        if (frame == null) {
+        main.removeCallbacks(frameTimeout)
+        main.postDelayed(frameTimeout, 8_000L)
+        val now = SystemClock.uptimeMillis()
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        if (frame == null || !pointerInputAllowed(now - frame.time, view.width, view.height, locked)) {
             dwell.reset()
             view.visible = false
             view.invalidate()
-            runtime.reportControl(true, "Center your face to calibrate.")
+            runtime.reportControl(true, when {
+                locked -> "Unlock your phone to use hands-free control."
+                calibrating -> "Face found. Hold still to center the pointer."
+                frame == null -> "Front camera on. Center your face in good light."
+                else -> "Waiting for a fresh face position."
+            })
             return
         }
         view.visible = true
         view.xFraction = frame.x
         view.yFraction = frame.y
         view.invalidate()
-        runtime.reportControl(true, "Control active. Hold a smile or head turn for the configured action.")
-        val x = view.width * frame.x
-        val y = view.height * frame.y
+        val origin = IntArray(2)
+        view.getLocationOnScreen(origin)
+        val x = origin[0] + view.width * frame.x
+        val y = origin[1] + view.height * frame.y
         val settings = runtime.profile
-        val now = SystemClock.uptimeMillis()
-        val fresh = now - frame.time in 0L..400L
-        if (frame.action != null || frame.gestureHeld || !settings.dwellClick ||
-            !fresh || view.width == 0 || view.height == 0 ||
-            getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+        fun describe(action: GestureAction) = if (action == GestureAction.NONE) "off"
+            else action.name.lowercase().replace('_', ' ')
+        runtime.reportControl(true, "Smile: ${describe(settings.smile)}. Turn: ${describe(settings.headTurn)}. Hold for ${settings.holdMs} ms.")
+        if (frame.action != null || frame.gestureHeld || !settings.dwellClick) {
             dwell.reset()
             frame.action?.let { action -> execute(action, x, y) }
         } else if (dwell.update(x, y, 14f * resources.displayMetrics.density, settings.dwellMs, frame.time)) {
             execute(GestureAction.CLICK, x, y)
         }
-        if (active && fresh && now >= nextSampleAt) {
+        if (active && now >= nextSampleAt) {
             nextSampleAt = now + 1_000L
             runtime.reportControlSample()
         }
@@ -322,6 +335,7 @@ class ControlService : AccessibilityService() {
     }
 
     fun stopControl(reason: String = "Control paused") {
+        main.removeCallbacks(frameTimeout)
         dwell.reset()
         generation++
         nextSampleAt = 0L

@@ -125,6 +125,8 @@ private class CommunicationPanel(private val host: ToolActivity) {
     private val deleteButtons = mutableListOf<Button>()
     private val incoming = ui.label("No spoken caption yet.", 20, ui.primary).apply {
         setTextIsSelectable(true)
+        visibility = View.GONE
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val outgoing = textField(host, "Type a message to say aloud", multiline = true).apply {
         filters = arrayOf(InputFilter.LengthFilter(1_000))
@@ -136,12 +138,17 @@ private class CommunicationPanel(private val host: ToolActivity) {
         host.clearResult()
         host.listenTranscript { transcript ->
             incoming.text = transcript
-            host.result(transcript, speak = false)
+            incoming.visibility = View.VISIBLE
+            host.bringIntoView(incoming)
         }
     }
     private val speakTyped = ui.button("Speak typed message", true) {
         val message = outgoing.text.toString().trim()
-        if (message.isBlank()) host.status("Enter a message to speak.") else host.speak(message)
+        if (message.isBlank()) host.status("Enter a message to speak.") else {
+            host.stopListening()
+            host.status("Speaking your message.")
+            host.speak(message)
+        }
     }
     private val capture: SignClipCapture = SignClipCapture(host, preview, { cameraStatus.text = it }) { busy ->
         if (!busy) {
@@ -160,12 +167,11 @@ private class CommunicationPanel(private val host: ToolActivity) {
             addView(speakTyped)
         })
         ui.addBlock(view, ui.card(ui.blue, ui.divider).apply {
-            addView(ui.label("Signs to text", 23, ui.primary, true))
-            addView(ui.label("Face the camera with both hands in view. Wait for the signing prompt.", 17, ui.primary))
+            addView(recognizeButton)
+            addView(ui.label("Keep both hands in view. Wait for the signing prompt.", 17, ui.primary))
             addView(preview, LinearLayout.LayoutParams(-1, ui.dp(260)))
             addView(cameraStatus)
             addView(cancelCamera)
-            addView(recognizeButton)
             addView(matchLabel)
             addView(speakMatch)
             if (referenceTemplates.isNotEmpty()) {
@@ -176,7 +182,8 @@ private class CommunicationPanel(private val host: ToolActivity) {
                 addView(ui.label("Reference videos are available. Teach personal examples to recognize a sign.", 16, ui.secondary))
             }
         })
-        ui.addBlock(view, ui.card().apply {
+        val request = host.intent.getStringExtra(ToolActivity.EXTRA_REQUEST)
+        host.addOptions(view, "sign training", ui.card().apply {
             addView(ui.label("Teach a sign phrase", 23, ui.primary, true))
             addView(ui.label("Capture two or three consistent examples, then save up to $SIGN_MAX_PHRASES phrases on this phone. Saved templates contain normalized hand and body landmarks. Teach actual signs with a fluent signer.", 18, ui.primary))
             addView(ui.label("Clinic communication lessons", 20, ui.primary, true))
@@ -193,7 +200,8 @@ private class CommunicationPanel(private val host: ToolActivity) {
             addView(saveButton)
             ui.addBlock(this, ui.label("Recently taught phrases", 20, ui.primary, true))
             addView(learnedList)
-        })
+        }, open = request?.contains("teach a sign", ignoreCase = true) == true,
+            canClose = { recording == null && !processing })
         refreshLearned()
         showExamples()
         updateControls()
@@ -359,6 +367,8 @@ private class CommunicationPanel(private val host: ToolActivity) {
     private fun updateControls() {
         val idle = recording == null && !processing
         cancelCamera.visibility = if (recording != null) View.VISIBLE else View.GONE
+        cameraStatus.visibility = cancelCamera.visibility
+        matchLabel.visibility = if (matched != null || matchLabel.text != "No sign captured.") View.VISIBLE else View.GONE
         teachButton.text = if (recording == Recording.TEACH) "Cancel example capture"
             else "Capture example ${minOf(examples.size + 1, SIGN_MAX_EXAMPLES)}"
         teachButton.isEnabled = recording == Recording.TEACH ||
@@ -372,6 +382,9 @@ private class CommunicationPanel(private val host: ToolActivity) {
         discardButton.isEnabled = idle && examples.isNotEmpty()
         saveButton.isEnabled = idle && examples.size >= SIGN_MIN_EXAMPLES
         speakMatch.isEnabled = idle && matched != null
+        speakMatch.visibility = if (matched != null) View.VISIBLE else View.GONE
+        discardButton.visibility = if (examples.isEmpty()) View.GONE else View.VISIBLE
+        saveButton.visibility = if (examples.size >= SIGN_MIN_EXAMPLES) View.VISIBLE else View.GONE
         listenButton.isEnabled = idle
         speakTyped.isEnabled = idle
         deleteButtons.forEach { it.isEnabled = idle }

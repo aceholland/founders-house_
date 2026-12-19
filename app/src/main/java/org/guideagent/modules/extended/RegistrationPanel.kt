@@ -102,7 +102,7 @@ private class RegistrationPanel(private val host: ToolActivity, private val draf
             }
         }
         view.addView(ui.button(if (draft.willReviewNext) "Review answers" else "Continue", true) { advance(input.text.toString()) })
-        view.addView(ui.button("Start voice interview", false) {
+        val interview = ui.button("Start voice interview", false) {
             host.withPermission(Manifest.permission.RECORD_AUDIO) {
                 if (draft.revision == token && draft.startInterview()) {
                     unfinishedInput = input.text.toString()
@@ -111,14 +111,24 @@ private class RegistrationPanel(private val host: ToolActivity, private val draf
                     render()
                 }
             }
-        })
+        }
+        view.addView(interview)
+        if (key == RegistrationField.ORGANIZATION && token == 0L) {
+            host.onVoiceLaunch("register at a hospital", "register at the hospital", "check me in at the hospital",
+                "start hospital registration", "fill hospital form", "fill out a hospital form", "register a patient",
+                "start client registration", "register a client", "register a new client", "fill client form",
+                "fill out a client form", "अस्पताल में पंजीकरण", "ग्राहक पंजीकरण") {
+                interview.performClick()
+            }
+        }
         view.addView(ui.button("Dictate answer and continue", false) {
             host.runtime.cancelAssistantSpeech()
             host.listenTranscript { transcript ->
                 if (token == draft.revision && draft.page == RegistrationDraft.Page.ENTRY) {
-                    input.setText(transcript)
+                    val answer = spokenValue(key, transcript)
+                    input.setText(answer)
                     input.setSelection(input.length())
-                    advance(transcript)
+                    advance(answer)
                 }
             }
         })

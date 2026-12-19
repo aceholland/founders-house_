@@ -1,0 +1,14 @@
+node_modules/
+dist/
+# Copied from ../app/src/main/assets and node_modules by `npm run assets`
+public/models/
+public/wasm/
+public/tesseract/
+public/tessdata/
+public/signs/
+public/lesson/
+public/maps/
+public/licenses/
+public/ort/
+release/
+public/litert/

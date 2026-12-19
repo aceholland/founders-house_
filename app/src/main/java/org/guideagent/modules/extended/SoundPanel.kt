@@ -9,6 +9,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import org.guideagent.assistant.AssistantCommands
 import org.guideagent.core.Priority
 import org.guideagent.modules.sound.LearnedSoundStore
 import org.guideagent.modules.sound.MAX_NAME_LENGTH
@@ -109,7 +110,8 @@ private class SoundPanel(private val host: ToolActivity) {
             ui.addBlock(this, ui.label("Saved sounds", 20, ui.primary, true))
             addView(savedList)
         }
-        ui.addBlock(view, ui.card().apply {
+        val request = AssistantCommands.normalize(host.intent.getStringExtra(ToolActivity.EXTRA_REQUEST).orEmpty())
+        host.addOptions(view, "name notifications", ui.card().apply {
             addView(ui.label("Name notifications", 23, ui.primary, true))
             val bundled = VoiceModels.isSupported(host)
             val system = nameListener.isAvailable()
@@ -125,8 +127,11 @@ private class SoundPanel(private val host: ToolActivity) {
                 addView(nameButton)
                 addView(ui.label("Name listening uses your Android speech language for up to five minutes.", 16, ui.secondary))
             }
-        })
-        ui.addBlock(view, training)
+        }, open = request in setOf("listen for my name", "name alerts", "name recognition"),
+            canClose = { operation != Operation.NAME && operation != Operation.COMBINED })
+        host.addOptions(view, "personal sound training", training,
+            open = request in setOf("train sound", "learn a sound"),
+            canClose = { operation != Operation.CAPTURING })
         showProgress()
         refreshSaved()
         updateControls()
@@ -337,6 +342,8 @@ private class SoundPanel(private val host: ToolActivity) {
         captureButton.isEnabled = operation == Operation.CAPTURING || idle && examples.size < SOUND_EXAMPLE_COUNT
         discardButton.isEnabled = idle && examples.isNotEmpty()
         saveButton.isEnabled = idle && examples.size == SOUND_EXAMPLE_COUNT
+        discardButton.visibility = if (examples.isEmpty()) View.GONE else View.VISIBLE
+        saveButton.visibility = if (examples.size == SOUND_EXAMPLE_COUNT) View.VISIBLE else View.GONE
         soundLabel.isEnabled = idle
         warning.isEnabled = idle
         savedButtons.forEach { it.isEnabled = idle }

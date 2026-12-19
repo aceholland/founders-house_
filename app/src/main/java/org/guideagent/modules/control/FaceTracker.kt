@@ -14,6 +14,7 @@ data class PointerFrame(val x: Float, val y: Float, val action: GestureAction?, 
 
 class FaceTracker {
     private var samples = 0
+    internal val calibrating: Boolean get() = samples in 1..CALIBRATION_FRAMES
     private var neutralX = 0f
     private var neutralY = 0f
     private var neutralYaw = 0f
@@ -53,13 +54,13 @@ class FaceTracker {
         val smiled = smileGate.update(smile, settings.gestureSize, settings.holdMs, now)
         val turned = turnGate.update(turn, settings.gestureSize, settings.holdMs, now)
         val action = when {
-            smiled -> settings.smile
-            turned -> settings.headTurn
+            smiled && settings.smile != GestureAction.NONE -> settings.smile
+            turned && settings.headTurn != GestureAction.NONE -> settings.headTurn
             else -> null
         }
         val gestureHeld = (settings.smile != GestureAction.NONE && smile >= settings.gestureSize * 0.65f) ||
             (settings.headTurn != GestureAction.NONE && turn >= settings.gestureSize * 0.65f)
-        return PointerFrame(x, y, action?.takeUnless { it == GestureAction.NONE }, gestureHeld, now)
+        return PointerFrame(x, y, action, gestureHeld, now)
     }
 
     fun reset() {

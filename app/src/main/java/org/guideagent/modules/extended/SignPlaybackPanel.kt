@@ -21,7 +21,7 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
     var referenceIndex = playbackReferences(host)
     fun choicesNow() = (known.map { it.label } + referenceIndex.values.map { it.label }).distinctBy(::signLabelKey)
     var choices = choicesNow()
-    val caption = textField(host, "Enter or paste a taught phrase", multiline = true).apply {
+    val caption = textField(host, "Type a phrase or select one above").apply {
         filters = arrayOf(InputFilter.LengthFilter(240))
         isSaveEnabled = false
     }
@@ -37,6 +37,8 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
     val mediaPanel = CaptionedMediaPanel(host) {
         skeleton.stop()
         referenceVideo.clear()
+        skeleton.visibility = View.GONE
+        referenceVideo.visibility = View.GONE
     }
     val status = ui.label("", 18, ui.secondary)
     val chooser = Spinner(host, Spinner.MODE_DROPDOWN).apply {
@@ -67,7 +69,6 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
         })
     }
     ui.addBlock(root, ui.card(ui.blue, ui.divider).apply {
-        addView(ui.label("Choose a phrase or type its exact wording.", 18, ui.primary))
         addView(chooser)
         addView(caption)
         addView(ui.button("Use a short spoken caption", false) {
@@ -115,8 +116,11 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
             }
         })
         addView(ui.button("Stop playback", false) {
+            mediaPanel.stop()
             skeleton.stop()
+            skeleton.visibility = View.GONE
             referenceVideo.clear()
+            referenceVideo.visibility = View.GONE
             status.text = "Playback stopped."
             host.status("Sign playback stopped.")
         })
@@ -132,7 +136,7 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
     })
     if (stored == null) root.addView(ui.label("Saved sign templates could not be read.", 18, ui.secondary))
     ui.addBlock(root, mediaPanel.view)
-    ui.addBlock(root, personalSignVideoPanel(host) {
+    host.addOptions(root, "personal phrase videos", personalSignVideoPanel(host) {
         referenceIndex = playbackReferences(host)
         choices = choicesNow()
         chooser.adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, listOf("Choose a phrase or reference") + choices)

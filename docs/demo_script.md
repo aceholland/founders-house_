@@ -1,5 +1,14 @@
 # Guide Agent live demo
 
+## Browser walkthrough
+
+1. Open [Guide in your browser](https://aceholland.github.io/founders-house_/app/) in a current Chrome browser. Select **Hearing**, then **Continue** and **Start using Guide**. The optional contact fields may stay blank.
+2. Open **Settings → Download for offline use**. Wait for **Ready for airplane mode** and keep the site data. Enable airplane mode and reload the same page. Use **Home** to return.
+3. Tap **Type a request**, enter “open braille”, tap **Send**, and move between cells. Go Home, tap **Start sound alerts** and grant the microphone. Check that the level responds. Use the siren or horn test clips on a second device. Tap **Stop everything** on the red alert.
+4. In Settings select **Seeing** alongside **Hearing**. Home should offer **Read by touch** without enabling the voice microphone. Unselect Hearing to use voice instead. Allow the microphone, wait for **Listening**, then say “Open settings”. Stop ends the voice session. Use **More tools** for other features.
+5. For hands-free setup on a fresh profile tap **Set up by voice** and grant microphone access. Wait for the local model, say “Seeing”, then “Continue” at each prompt. Phone permission prompts still require your confirmation. Use a local system voice for spoken feedback.
+6. Use **Moving** for head pointing. Choose Hands-free, turn on control and hold your face steady to calibrate. The pointer works inside the web app. Use the Android APK for phone-wide access.
+
 ## Before going offline
 
 1. Use an Android 8.0+ phone with front/rear camera, microphone and vibrator. For Guide mode, verify its model is listed as Depth API supported on the [ARCore device list](https://developers.google.com/ar/devices). Install or update Google Play Services for AR while online.
@@ -89,7 +98,7 @@ Perform these tests while stationary. Open **More assistance tools**, or submit 
 2. Give a new test phrase a short text label. Capture two or three examples under **Teach a sign phrase** and choose **Save taught phrase**. Tap **Recognize a sign** and perform that phrase again. Review the result, then choose **Speak matched phrase** where appropriate. Try an unfamiliar gesture and record whether it is rejected, and log any incorrect matches or misses.
 3. Tap **Listen to a short spoken message** and speak one short sentence. Verify the device's on-device speech recognizer produces a caption while offline. Type a reply and choose **Speak typed message**.
 4. Open **Sign playback**, play a reference label and the exact taught phrase. Rotate the taught hand/body skeleton using its controls. Try an unfamiliar phrase and confirm the tool identifies missing references. Use the local media panel to **Choose local video**, **Choose caption file** (SRT/VTT), then **Play video**. Verify caption timings and optional matching sign cues. Try a caption with unrecognized words and check that the caption remains legible.
-5. Ask “Open accessible stories”. Choose **The little bird**, tap **Open this story**, then **Play story**. Check that the current word/phrase and caption stay synchronized with available reference clips, including good morning, bird, mother, doctor and thank you. Test **Replay current sign**, previous/next, and optionally enable narration. Open the original Hindi story or tap **Show story editor** → **Choose local text file** → **Read edited story**. Record caption alignment and missing signs. Text captions remain available across the entire story.
+5. Ask “Open accessible stories”. Choose **The little bird**, tap **Play selected story**, then **Play story**. Check that the current word/phrase and caption stay synchronized with available reference clips, including good morning, bird, mother, doctor and thank you. Test **Replay current sign**, previous/next, and optionally enable narration. Open the original Hindi story or tap **Show story editor** → **Choose local text file** → **Read edited story**. Record caption alignment and missing signs. Text captions remain available across the entire story.
 
 ### Custom sounds and name alerts
 

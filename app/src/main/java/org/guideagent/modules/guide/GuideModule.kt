@@ -11,6 +11,8 @@ import android.hardware.camera2.CameraManager
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
 import android.widget.FrameLayout
@@ -55,6 +57,19 @@ class GuideModule(
     private var surface: GLSurfaceView? = null
     private var renderer: GuideRenderer? = null
     private var relativeCamera: RelativeGuideCamera? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var lastObservationAt = 0L
+    private val checkFrames = object : Runnable {
+        override fun run() {
+            if (renderer == null && relativeCamera == null) return
+            val delay = lastObservationAt + 10_000L - SystemClock.elapsedRealtime()
+            when {
+                delay > 0 -> main.postDelayed(this, delay)
+                renderer != null -> retryWithoutAr()
+                else -> stopWithWarning("No camera frames. Close other camera apps, check camera access and restart Guide.")
+            }
+        }
+    }
     private var nextSampleAt = 0L
     private var sensorStatus = ""
     private var routeStatus = ""
@@ -72,6 +87,7 @@ class GuideModule(
     }
 
     private fun publishObservation(events: List<FeedbackEvent>) {
+        lastObservationAt = SystemClock.elapsedRealtime()
         runtime.feedback.replace("guide", events)
         val now = SystemClock.elapsedRealtime()
         if (now >= nextSampleAt) {
@@ -83,6 +99,9 @@ class GuideModule(
     fun setObjective(value: GuideObjective?) {
         objective = value
     }
+
+    fun viewStatus(): String = RecentGuideScene.recent(SystemClock.elapsedRealtime())?.viewStatus()
+        ?: "Waiting for a fresh camera image."
 
     fun describeGuidance(): String {
         val latest = latestGuidance
@@ -128,6 +147,7 @@ class GuideModule(
             surface = view
             surfaceContainer.addView(view, FrameLayout.LayoutParams(1, 1))
             view.onResume()
+            watchFrames()
             showStatus(if (hasMetricDepth) "Guide warming up. Hold the phone upright at your configured mount height."
                 else "Guide warming up. Estimating depth from camera and tracking; check with your mobility aid.")
             routeNavigator.startPending()
@@ -145,11 +165,19 @@ class GuideModule(
 
     fun stop() {
         generation++
+        main.removeCallbacks(checkFrames)
         nextSampleAt = 0L
         routeNavigator.stop()
         routeStatus = ""
         relativeCamera?.close()
         relativeCamera = null
+        releaseAr()
+        objective = null
+        latestGuidance = null
+        runtime.feedback.clear("guide")
+    }
+
+    private fun releaseAr() {
         renderer?.cancelDepth()
         surface?.onPause()
         surface?.let { surfaceContainer.removeView(it) }
@@ -159,9 +187,32 @@ class GuideModule(
         runCatching { session?.pause() }
         runCatching { session?.close() }
         session = null
-        objective = null
+    }
+
+    private fun watchFrames() {
+        lastObservationAt = SystemClock.elapsedRealtime()
+        main.removeCallbacks(checkFrames)
+        main.postDelayed(checkFrames, 10_000L)
+    }
+
+    /** A working AR service can still fail to deliver frames. Keep any active route and objective. */
+    private fun retryWithoutAr() {
+        generation++
+        main.removeCallbacks(checkFrames)
+        releaseAr()
         latestGuidance = null
-        runtime.feedback.clear("guide")
+        RecentGuideScene.clear()
+        runtime.feedback.replace("guide", listOf(FeedbackEvent("guide-retry", Priority.WARNING,
+            "Camera interrupted. Retrying without distance. Use your mobility aid.", 1f, Haptic.NEAR)))
+        if (!startRelativeCamera()) stopWithWarning("Guide camera unavailable. Check camera access and restart Guide.")
+    }
+
+    private fun stopWithWarning(message: String) {
+        stop()
+        showStatus(message)
+        runtime.feedback.replace("guide", listOf(FeedbackEvent("guide-error", Priority.WARNING,
+            "Guide stopped. Use your mobility aid. $message", 1f, Haptic.NEAR)))
+        ended()
     }
 
     private fun startRelativeCamera(): Boolean {
@@ -190,15 +241,10 @@ class GuideModule(
                 activity.runOnUiThread { if (token == generation) showStatus(message) }
             }, { message ->
                 activity.runOnUiThread {
-                    if (token == generation) {
-                        stop()
-                        showStatus(message)
-                        runtime.feedback.replace("guide", listOf(FeedbackEvent("guide-error", Priority.WARNING,
-                            "Guide stopped. Use your mobility aid.", 1f, Haptic.NEAR)))
-                        ended()
-                    }
+                    if (token == generation) stopWithWarning(message)
                 }
             }).also { it.start() }
+            watchFrames()
             true
         } catch (_: Exception) {
             showStatus("Guide camera unavailable. Use your mobility aid.")
@@ -287,8 +333,8 @@ class GuideModule(
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, names[0])
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-            arSession.setCameraTextureName(names[0])
             try {
+                arSession.setCameraTextureName(names[0])
                 detector?.close()
                 detector = GuideObjectDetector(activity)
             } catch (_: RuntimeException) {
@@ -299,7 +345,13 @@ class GuideModule(
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-            arSession.setDisplayGeometry(Surface.ROTATION_0, width.coerceAtLeast(1), height.coerceAtLeast(1))
+            if (failed) return
+            try {
+                arSession.setDisplayGeometry(Surface.ROTATION_0, width.coerceAtLeast(1), height.coerceAtLeast(1))
+            } catch (_: RuntimeException) {
+                failed = true
+                post { retryWithoutAr() }
+            }
         }
 
         override fun onDrawFrame(gl: GL10?) {
@@ -371,7 +423,8 @@ class GuideModule(
             } catch (_: NotYetAvailableException) {
                 unavailable(start)
             } catch (_: Exception) {
-                fail("Guide sensor or inference stopped")
+                failed = true
+                post { retryWithoutAr() }
             } catch (_: LinkageError) {
                 fail("Offline Guide inference is unavailable on this device")
             }
@@ -570,13 +623,7 @@ class GuideModule(
 
         private fun fail(message: String) {
             failed = true
-            post {
-                stop()
-                showStatus(message)
-                runtime.feedback.replace("guide", listOf(FeedbackEvent("guide-error", Priority.WARNING,
-                    "Guide stopped. Use your mobility aid.", 1f, Haptic.NEAR)))
-                ended()
-            }
+            post { stopWithWarning(message) }
         }
 
         private fun post(action: () -> Unit) {

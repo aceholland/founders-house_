@@ -23,17 +23,20 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.guideagent.assistant.OfflineVoiceInput
+import org.guideagent.assistant.AssistantCommands
 import org.guideagent.assistant.RequestSource
 import org.guideagent.assistant.VoiceOutcome
 import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AgentRuntime
 import org.guideagent.core.AssistanceNeed
+import org.guideagent.core.AssistantInput
 import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.Mode
 import org.guideagent.core.Priority
@@ -52,6 +55,7 @@ import org.guideagent.modules.extended.buildSoundPanel
 import org.guideagent.modules.extended.buildVoiceWorkflowPanel
 import org.guideagent.modules.extended.buildTrustedContactPanel
 import org.guideagent.modules.extended.prepareContactHandoff
+import org.guideagent.modules.extended.ToolVoiceActions
 import org.guideagent.modules.control.ControlService
 
 /** One explicit, lifecycle-bound additional tool. All use the same profile and feedback engine. */
@@ -68,6 +72,12 @@ class ToolActivity : Activity() {
     private lateinit var resultView: TextView
     private lateinit var alertView: TextView
     private lateinit var responseButton: Button
+    private lateinit var expandResult: Button
+    private lateinit var voiceButton: Button
+    private val voiceActions = ToolVoiceActions()
+    private var prepareVoiceAction: (() -> Unit)? = null
+    private var launchRequest: String? = null
+    private var onFirstResume: (() -> Unit)? = null
     private lateinit var scroll: ScrollView
     private var resumed = false
     private var camera: ToolCamera? = null
@@ -79,6 +89,7 @@ class ToolActivity : Activity() {
     private var requiredPermission: String? = null
     private var documentResult: ((Uri) -> Unit)? = null
     private var documentCancelled: (() -> Unit)? = null
+    private var documentReady: (() -> Unit)? = null
     private var registrationVerified: ((Long) -> Unit)? = null
     private var registrationDeadline: Long? = null
     private var deviceAuthAction: (() -> Unit)? = null
@@ -108,6 +119,9 @@ class ToolActivity : Activity() {
         super.onCreate(savedInstanceState)
         val tool = AdditionalTool.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_TOOL) }
             ?: AdditionalTool.HUB
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_VOICE_REQUEST, false)) {
+            launchRequest = intent.getStringExtra(EXTRA_REQUEST)?.let(AssistantCommands::normalize)
+        }
         val root = ui.column().apply {
             setBackgroundColor(ui.background)
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
@@ -115,7 +129,7 @@ class ToolActivity : Activity() {
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         bar.addView(ui.textButton("Back") { finish() }, LinearLayout.LayoutParams(-2, -2))
         responseButton = ui.button("", false) {
-            scroll.smoothScrollTo(0, statusView.top)
+            bringIntoView(statusView)
         }.apply {
             visibility = View.GONE
             maxLines = 2
@@ -123,6 +137,10 @@ class ToolActivity : Activity() {
             textSize = 16f
         }
         bar.addView(responseButton, LinearLayout.LayoutParams(0, -2, 1f))
+        voiceButton = ui.textButton("Voice action") { requestVoiceAction() }.apply {
+            visibility = View.GONE
+        }
+        bar.addView(voiceButton, LinearLayout.LayoutParams(-2, -2))
         root.addView(bar)
         alertView = ui.label("", 22, ui.danger, true).apply {
             visibility = View.GONE
@@ -138,14 +156,22 @@ class ToolActivity : Activity() {
             setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             visibility = View.GONE
+            maxLines = 8
+            ellipsize = TextUtils.TruncateAt.END
         }
+        expandResult = ui.textButton("Read full result") {
+            val expand = resultView.maxLines == 8
+            resultView.maxLines = if (expand) Int.MAX_VALUE else 8
+            expandResult.text = if (expand) "Shorten result" else "Read full result"
+            bringIntoView(resultView)
+        }.apply { visibility = View.GONE }
         scroll = ScrollView(this).apply {
             isFillViewport = true
             val contents = ui.column()
             contents.addView(ui.label(tool.title, 28, ui.primary, true))
-            if (tool != AdditionalTool.HUB) contents.addView(ui.label(tool.detail, 17, ui.secondary))
             contents.addView(statusView)
             contents.addView(resultView)
+            contents.addView(expandResult)
             contents.addView(when (tool) {
                 AdditionalTool.HUB -> toolHub()
                 AdditionalTool.VOICE_WORKFLOW -> buildVoiceWorkflowPanel(this@ToolActivity)
@@ -164,12 +190,58 @@ class ToolActivity : Activity() {
                 AdditionalTool.CONTACT -> buildTrustedContactPanel(this@ToolActivity)
             })
             addView(contents)
-            setOnScrollChangeListener { _, _, y, _, _ ->
-                if (y <= statusView.top) responseButton.visibility = View.GONE
-            }
+            setOnScrollChangeListener { _, _, _, _, _ -> showResponseLink(statusView.text.toString()) }
         }
+        if (voiceActions.hasActions && (runtime.profile.assistantInput == AssistantInput.VOICE_FIRST ||
+                launchRequest != null)) voiceButton.visibility = View.VISIBLE
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+    }
+
+    /** Only explicit spoken requests may start a sensor on entry. Never replay after recreation. */
+    internal fun onVoiceLaunch(vararg phrases: String, action: () -> Unit) {
+        if (launchRequest?.let { it in phrases } == true) onFirstResume = action
+    }
+
+    internal fun voiceAction(label: String, vararg alternatives: String, action: () -> Unit) {
+        voiceActions.register(label, *alternatives, action = action)
+    }
+
+    internal fun beforeVoiceAction(action: () -> Unit) { prepareVoiceAction = action }
+
+    private fun requestVoiceAction() {
+        if (voice.active || interviewFailure != null) {
+            stopSpokenInterview()
+            stopListening()
+            status("Listening stopped.")
+            return
+        }
+        if (cameraRunning()) {
+            status("Finish or stop the camera before starting a voice action.")
+            return
+        }
+        prepareVoiceAction?.invoke()
+        withPermission(Manifest.permission.RECORD_AUDIO) {
+            val prompt = voiceActions.prompt()
+            status(prompt)
+            fun failure(message: String) {
+                status(message)
+                runtime.announceAssistant(message)
+            }
+            fun handle(text: String) {
+                when (AssistantCommands.normalize(text)) {
+                    "back", "go back", "वापस" -> finish()
+                    "repeat", "repeat result", "दोहराओ" -> {
+                        val message = resultView.text.toString().ifBlank { "No result yet. $prompt" }
+                        status("Repeating your last result.")
+                        speak(message)
+                    }
+                    else -> if (!voiceActions.dispatch(text)) failure("Unknown action. $prompt")
+                }
+            }
+            if (runtime.profile.speech) speakThenListen(prompt, ::failure, ::handle)
+            else listenTranscript(::handle)
+        }
     }
 
     private fun toolHub(): LinearLayout = ui.column().apply {
@@ -198,23 +270,40 @@ class ToolActivity : Activity() {
         }
     }
 
-    internal fun addOptions(parent: LinearLayout, name: String, options: View) {
-        options.visibility = View.GONE
-        val toggle = ui.button("Show $name", false) {}
+    internal fun addOptions(parent: LinearLayout, name: String, options: View, open: Boolean = false,
+                            canClose: () -> Boolean = { true }): Button {
+        options.visibility = if (open) View.VISIBLE else View.GONE
+        val toggle = ui.button(if (open) "Hide $name" else "Show $name", false) {}
         toggle.setOnClickListener {
             val expand = options.visibility != View.VISIBLE
+            if (!expand && !canClose()) {
+                status("Finish or stop the active task before hiding these controls.")
+                return@setOnClickListener
+            }
             options.visibility = if (expand) View.VISIBLE else View.GONE
             toggle.text = if (expand) "Hide $name" else "Show $name"
             if (expand) bringIntoView(toggle)
         }
         parent.addView(toggle)
         parent.addView(options)
+        return toggle
     }
 
-    /** Align the requested control or media player after its new size is known. */
+    // A posted Runnable can run before Android has laid out a formerly hidden view.
+    private fun afterLayout(view: View, action: () -> Unit) {
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                if (resumed && view.isShown && !isFinishing) action()
+                return true
+            }
+        })
+        view.invalidate()
+    }
+
     internal fun bringIntoView(view: View) {
-        view.post {
-            if (!resumed || !view.isShown || !::scroll.isInitialized) return@post
+        afterLayout(view) {
+            if (!::scroll.isInitialized) return@afterLayout
             val bounds = Rect()
             view.getDrawingRect(bounds)
             scroll.offsetDescendantRectToMyCoords(view, bounds)
@@ -237,10 +326,10 @@ class ToolActivity : Activity() {
         if (!::scroll.isInitialized) return
         val hasResult = resultView.visibility == View.VISIBLE
         val label = if (hasResult && message == getString(org.guideagent.R.string.tool_result_ready))
-            "View result" else message
+            resultView.text.toString().take(120) else message
         if (responseButton.text.toString() != label) {
             responseButton.text = label
-            responseButton.contentDescription = if (label.length > 100) "Read full update" else label
+            responseButton.contentDescription = "Read full update. $label"
         }
         responseButton.visibility = if (scroll.scrollY > statusView.top && label.isNotBlank())
             View.VISIBLE else View.GONE
@@ -250,6 +339,17 @@ class ToolActivity : Activity() {
         if (!resumed || isDestroyed) return@onMain
         resultView.text = message
         resultView.visibility = View.VISIBLE
+        resultView.maxLines = 8
+        expandResult.text = "Read full result"
+        expandResult.visibility = View.GONE
+        afterLayout(resultView) {
+            if (resultView.text.toString() == message) {
+                val layout = resultView.layout ?: return@afterLayout
+                if (layout.lineCount > 0 && (layout.getEllipsisCount(layout.lineCount - 1) > 0 ||
+                        layout.getLineEnd(layout.lineCount - 1) < message.length)) expandResult.visibility = View.VISIBLE
+            }
+        }
+        if (runtime.profile.assistantInput == AssistantInput.HAPTIC_FIRST) runtime.touchPulse(95)
         status(getString(org.guideagent.R.string.tool_result_ready))
         if (saveToHistory) runtime.assistant.reply(message)
         if (speak) {
@@ -261,8 +361,13 @@ class ToolActivity : Activity() {
         if (::resultView.isInitialized) {
             resultView.text = ""
             resultView.visibility = View.GONE
+            expandResult.visibility = View.GONE
             if (statusView.text == getString(org.guideagent.R.string.tool_result_ready)) status("")
         }
+    }
+
+    internal fun revealResult() {
+        if (resultView.visibility == View.VISIBLE) bringIntoView(resultView)
     }
 
     internal fun speak(text: String) = speak(text, null)
@@ -296,7 +401,10 @@ class ToolActivity : Activity() {
     }
 
     private fun requestToolPermission(permissions: Array<String>, required: String, action: () -> Unit) {
-        if (permissionPending) return
+        if (permissionPending) {
+            status("Complete the permission request first.")
+            return
+        }
         if (checkSelfPermission(required) == PackageManager.PERMISSION_GRANTED) {
             if (resumed) action() else permissionAction = action
             return
@@ -602,6 +710,7 @@ class ToolActivity : Activity() {
         maxSide: Int = 640,
         intervalMs: Long = 150,
         preview: ImageView? = null,
+        onFailure: ((String) -> Unit)? = null,
         onFrame: (Bitmap, Long) -> Unit
     ) {
         withPermission(Manifest.permission.CAMERA) {
@@ -628,6 +737,7 @@ class ToolActivity : Activity() {
                 { message -> main.post {
                     if (cameraToken == token) {
                         stopCamera()
+                        onFailure?.invoke(message)
                         status(message)
                     }
                 } }).also { it.start() }
@@ -654,6 +764,11 @@ class ToolActivity : Activity() {
         super.onResume()
         resumed = true
         runtime.text.listener = feedbackListener
+        documentReady?.let { ready -> documentReady = null; ready() }
+        onFirstResume?.let { start ->
+            onFirstResume = null
+            if (!isFinishing) start()
+        }
         if (!permissionPending) permissionAction?.let { action ->
             permissionAction = null
             action()
@@ -730,7 +845,16 @@ class ToolActivity : Activity() {
         documentResult = null
         documentCancelled = null
         val uri = data?.data
-        if (resultCode == RESULT_OK && uri != null) callback?.invoke(uri) else cancelled?.invoke()
+        // Android usually dispatches the picker result before onResume. Starting work while
+        // paused used to lose quick responses, including text imports and spoken feedback.
+        val deliver: () -> Unit = {
+            if (resultCode == RESULT_OK && uri != null) callback?.invoke(uri)
+            else {
+                status("File selection cancelled.")
+                cancelled?.invoke()
+            }
+        }
+        if (resumed) deliver() else documentReady = deliver
     }
 
     override fun onDestroy() {
@@ -738,6 +862,7 @@ class ToolActivity : Activity() {
         registrationDeadline = null
         documentResult = null
         documentCancelled = null
+        documentReady = null
         deviceAuthAction = null
         authenticatedAction = null
         authCancellation?.cancel()
@@ -748,6 +873,7 @@ class ToolActivity : Activity() {
     companion object {
         const val EXTRA_TOOL = "guide_agent_tool"
         const val EXTRA_REQUEST = "guide_agent_request"
+        const val EXTRA_VOICE_REQUEST = "guide_agent_voice_request"
         const val EXTRA_RETURN_TO_PAYMENT = "guide_agent_return_to_payment"
         internal const val EXTRA_REGISTRATION_MATCH = "guide_agent_registration_match"
         private const val EXTRA_MATCH_TIME = "guide_agent_match_time"

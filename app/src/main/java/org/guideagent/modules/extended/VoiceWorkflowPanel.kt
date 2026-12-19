@@ -348,6 +348,8 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         enrollButton.isEnabled = !sessionsActive
         workflowButton.isEnabled = enrolled && !sessionsActive
         eraseButton.isEnabled = enrolled && !sessionsActive
+        workflowButton.visibility = if (enrolled) View.VISIBLE else View.GONE
+        eraseButton.visibility = if (enrolled) View.VISIBLE else View.GONE
         promptCard.visibility = if (sessionsActive) View.VISIBLE else View.GONE
         hearPhrase.isEnabled = challenge != null && !capture.running
         recordButton.isEnabled = challenge != null && !capture.running

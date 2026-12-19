@@ -7,6 +7,14 @@ import org.junit.Test
 class SceneSnapshotTest {
     @After fun clearCache() { RecentGuideScene.clear() }
 
+    @Test fun homeReadoutPrefersOneCentralDetectionThenExpires() {
+        val scene = SceneSnapshot(0, SceneSource.GUIDE, listOf(
+            SceneObservation("chair", Direction.LEFT), SceneObservation("person", Direction.AHEAD)))
+        assertEquals("In view: person, ahead.", RecentGuideFrame(scene, 1500).viewStatus())
+        assertFalse(RecentGuideFrame(scene, 1501).viewStatus().contains("person"))
+        assertEquals("No object recognized yet.", RecentGuideFrame(scene.copy(objects = emptyList()), 0).viewStatus())
+    }
+
     @Test fun cameraSnapshotHasDirectionsButNeverClaimsMetricDistance() {
         val snapshot = SceneSnapshot(100, SceneSource.CAMERA, listOf(
             SceneObservation("chair", directionFromCenter(0.2f), 2f),

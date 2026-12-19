@@ -1,18 +1,29 @@
 # Guide Agent
 
-Guide Agent 0.8.3 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
+Guide Agent 0.8.4 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
 
 The [checkpoint tracker](docs/checkpoints.md) maps each item in the supplied build document to its implementation, measurements and remaining field work. Follow the [airplane-mode demo](docs/demo_script.md) to reproduce the shared route and classroom examples.
 
+## Start here
+
+[Open the browser app](https://aceholland.github.io/founders-house_/app/) · [Install Android](https://aceholland.github.io/founders-house_/?v=0.8.4) · [Code and upstream sources by feature](docs/source_matrix.md)
+
+The [React and TypeScript web app](web/README.md) was integrated from [your web-app branch](https://github.com/aceholland/founders-house_/tree/2fb62a701907d6e29ad44cd81758aeed7677f0d5/web). The website and the native Kotlin APK have separate profiles. Both process sensor input locally. Neither needs an account or a cloud AI key. The web app uses browser storage and a service worker. Android uses a private SQLite database and packaged models.
+
+- **Browser** — Choose Seeing, Hearing, Moving or a combination. The home screen shows a small set of related actions. Use **More tools** for the rest. Choose **Settings → Download for offline use** while connected. Wait for **Ready for airplane mode**. The 64 runtime assets total about 153 MiB, plus the app shell. Keep site storage enabled. Android Chrome can add the site to the home screen.
+- **Vision** — On a supported device, select **Set up by voice**. Wait for the microphone and say “Seeing” in the browser or “Vision” on Android. In the browser say “Continue” at both prompts. For Android, first accept the safety information. English voice control in the Android assistant ends after 90 seconds of inactivity, when leaving the screen, or when Sound needs the mic. Use **Start voice control** to resume. Specialized tools have a smaller command set.
+- **Hearing** — Use typed requests, large visual alerts and vibration. In the browser, choose **Talk** for live captions. Choose both Seeing and Hearing for tactile Braille controls.
+- **Mobility** — Use the web pointer inside the browser app. For phone-wide head gestures, Android Autofill or assisted registration, use the native app. Select your actual mobility aid in settings.
+
 ## Install on an Android phone
 
-Open the [Guide Agent install page](https://aceholland.github.io/founders-house_/?v=0.8.3) on your phone and tap **Download for Android**. Open the downloaded file, tap **Install** or **Update**, then **Open**. If Android asks, allow installation from the app opening the download. [Release downloads](https://github.com/aceholland/founders-house_/releases/tag/v0.8.3)
+Open the [Guide Agent install page](https://aceholland.github.io/founders-house_/?v=0.8.4) on your phone and tap **Download for Android**. Open the downloaded file, tap **Install** or **Update**, then **Open**. If Android asks, allow installation from the app opening the download. [Release downloads](https://github.com/aceholland/founders-house_/releases/tag/v0.8.4)
 
 ## Use Guide Agent
 
-On first launch, read the safety information and choose your assistance preferences. On the **Assistant** screen, tap one action.
+On first launch, read the safety information and choose your assistance preferences. On the **Assistant** screen, tap one action. **Other modes** reveals the other sensor tools.
 
-<img src="docs/screenshots/0.8.3-home.png" alt="The home screen groups obstacle alerts, sound monitoring and hands-free control above Ask Guide Agent." width="230"> <img src="docs/screenshots/0.8.3-active.png" alt="Sound is listening. Stop, Test feedback and Change tool are available." width="230">
+<img src="docs/screenshots/0.8.4-vision.png" alt="Vision profile with spoken commands, obstacle alerts and reading." width="219"> <img src="docs/screenshots/0.8.4-hearing.png" alt="Hearing profile with sound alerts, typing and sign communication." width="219"> <img src="docs/screenshots/0.8.4-touch.png" alt="Touch and vibration profile with mode selection and Braille reader." width="219">
 
 | What you want to do | How to start |
 | --- | --- |
@@ -45,12 +56,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 To build a smaller APK for a modern ARM64 Android phone, append `-PguideAgentAbi=arm64-v8a` to the build command. The default multi-ABI debug APK targets ARM64, ARMv7 and 32-bit x86, the three architectures supplied by the pinned MediaPipe Tasks native libraries. An emulator needs one of these supported architectures. The development-machine script prints the output location and will keep the APK on the build drive if the project drive has insufficient space.
 
-Both 0.8.3 demo APKs passed signature verification, use the same signing certificate as 0.8.2 and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
+Both 0.8.4 demo APKs passed signature verification, use the same signing certificate as 0.8.3 and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
 
 | APK | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `guide-agent-0.8.3-arm64.apk` | 211,878,979 | `57a2291e283f89624d16c66db3c04e68071c23b5f366c72b889ddc021a15114c` |
-| `guide-agent-0.8.3-universal.apk` | 332,363,209 | `49b69e498aa9028c9a4fa43a06c9b89105bea14412f0cb00f1cb1f368373a4c0` |
+| `guide-agent-0.8.4-arm64.apk` | 211,915,232 | `9f850f1ef0b0591a27f6c991389eba8fb2225ecc53e4c2cea6c654c127b9af5f` |
+| `guide-agent-0.8.4-universal.apk` | 332,399,462 | `d8453accca1e9f9ccef70d9b6f9adb133a253be70289645e07a32248219e407c` |
 
 Build-time dependencies require connectivity initially. Gradle verifies 64 model, language, configuration, reference, lesson and map assets by SHA-256. These include 30 authentic ISL videos and Curbcut's released surface model. The merged APK omits Android network permissions and MediaPipe's optional remote diagnostic transport components. Vosk unpacks its bundled model archives into private storage during first use.
 
@@ -157,6 +168,12 @@ Home groups the three main tasks in one list. During monitoring, the list folds 
 Camera and microphone sessions are explicit and offline. Guide and Sound pause on leaving the activity. The accessible Control foreground service can continue outside the app until the user stops it. Route GPS uses precise foreground location only by explicit selection. Other sensor tools open while stationary. The optional inline voice challenge during Guide does not need to pause its camera. System permissions and accessibility settings are controlled by Android.
 
 ## Verification and known limitations
+
+- Android 0.8.4 passed **227 JVM tests** across 57 classes and **22 Android integration tests** with no skips on the final ARM64 APK. APK signing and network permission checks passed. Lint found zero errors and 104 warnings. The Android 14 emulator was in airplane mode. A virtual camera frame took 898 ms to process. Neither 500 ms warning latency nor 10 FPS on a mid-range physical phone has been demonstrated.
+- Android checks exercised all 14 additional tool destinations, local file imports, selected story playback, camera processing, a test autofill provider and simulated sound alerts. The translated emulator cannot run the ARM Vosk decoder. The new Android spoken setup and command loop still need a native phone check.
+- **71 web tests** passed. Isolated Chrome sessions exercised all 13 tools with simulated inputs. A disconnected browser reloaded the cached app, opened Signed media and recognized a synthetic “open settings” command. A sign trial found both hands but placed “hello” second. The assistant withheld an automatic match.
+- No accuracy guarantee. Real room acoustics, phone vibration, representative signers and accents, physical hazards, accessibility service actions, battery drain, TalkBack usability and a real handset install need field testing. Permissions, file pickers, external app approvals and some specialized controls require touch, a switch or accessibility support. No live payments, calls, client or hospital submissions were tested.
+
 
 - Version 0.8.3 passed **218 JVM tests across 53 classes** and **17 Android integration tests** on the final ARM64 APK in airplane mode, with no skips. Android checks included the camera, recorded siren and horn alerts, form review, the provider autofill test, signed lesson playback and the speech compatibility guard. One virtual camera frame took **835 ms** to process on the translating emulator. The 500 ms warning target and 10 FPS target remain unverified on a physical phone. Android lint reported zero errors and 103 warnings, including 92 text localization warnings.
 - In the 0.8.3 Android 14 emulator checks, the app opened all 14 entries in **More assistance tools**. Separate interactive checks read two lines of a synthetic classroom note, opened Braille by typed command, and reported scene observations and a missing face from a virtual camera. At 200% font size on a 320 × 640 display, the main tools remained reachable and **Stop** remained visible during monitoring.

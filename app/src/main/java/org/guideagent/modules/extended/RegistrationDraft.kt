@@ -155,7 +155,7 @@ internal class RegistrationDraft(val hospital: Boolean) {
     }
 }
 
-private fun spokenValue(field: RegistrationField, raw: String): String {
+internal fun spokenValue(field: RegistrationField, raw: String): String {
     val text = raw.trim()
     if (field == RegistrationField.EMAIL) {
         return text.replace(Regex("\\s+at\\s+", RegexOption.IGNORE_CASE), "@")

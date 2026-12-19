@@ -17,6 +17,7 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.view.WindowManager
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -30,7 +31,7 @@ import kotlin.math.abs
 class HeadCamera(
     private val context: Context,
     private val profile: () -> Profile,
-    private val result: (PointerFrame?) -> Unit,
+    private val result: (PointerFrame?, Boolean) -> Unit,
     private val error: (String) -> Unit
 ) {
     private val thread = HandlerThread("GuideFace").apply { start() }
@@ -42,6 +43,9 @@ class HeadCamera(
     private var reader: ImageReader? = null
     @Volatile private var active = true
     private var lastProcessed = 0L
+    private var previousRotation: Int? = null
+    @Suppress("DEPRECATION")
+    private val display = context.getSystemService(WindowManager::class.java).defaultDisplay
 
     @SuppressLint("MissingPermission")
     fun start() {
@@ -82,7 +86,10 @@ class HeadCamera(
                     override fun onError(device: CameraDevice, code: Int) { device.close(); fail("Front camera unavailable ($code)") }
                 }, worker)
             } catch (exception: Exception) {
-                fail("Unable to start offline face tracking. Check camera permission.")
+                fail(if (model == null) "Face model unavailable. Restart Guide Agent."
+                    else "Unable to open the front camera. Check camera access and close other camera apps.")
+            } catch (_: LinkageError) {
+                fail("Face tracking is unavailable on this device.")
             }
         }
     }
@@ -113,13 +120,20 @@ class HeadCamera(
                 if (!active || now - lastProcessed < 80) return
                 lastProcessed = now
                 val detector = model ?: return
-                val bitmap = CameraImage.fromYuv(image, orientation, 320).bitmap
+                val rotation = frontCameraDegrees(orientation, display.rotation)
+                if (rotation != previousRotation) tracker.reset()
+                previousRotation = rotation
+                val bitmap = CameraImage.fromYuv(image, rotation, 320).bitmap
                 val mpImage = BitmapImageBuilder(bitmap).build()
                 val landmarks = try { detector.detectForVideo(mpImage, now) }
-                finally { mpImage.close(); bitmap.recycle() }
-                if (active) result(tracker.track(landmarks, profile(), now))
+                finally { mpImage.close() }
+                if (active) {
+                    val frame = tracker.track(landmarks, profile(), now)
+                    result(frame, frame == null && tracker.calibrating)
+                }
             }
         } catch (_: Exception) { fail("Face tracking interrupted") }
+        catch (_: LinkageError) { fail("Face tracking is unavailable on this device.") }
     }
 
     private fun fail(message: String) {

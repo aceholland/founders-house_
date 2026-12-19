@@ -124,7 +124,7 @@ class SoundModule(
                         read += count
                     }
                     if (token != generation) break
-                    if (capture == null && isMicrophoneBlocked(record)) {
+                    if (isMicrophoneBlocked(record)) {
                         microphoneBlocked = true
                         failed = true
                         break
@@ -178,6 +178,7 @@ class SoundModule(
             }
             if (capture != null) {
                 val outcome = when {
+                    microphoneBlocked -> SoundCaptureResult.Failure("Microphone blocked. Turn on microphone access or close the other recording app, then try again.")
                     failed -> SoundCaptureResult.Failure("Sound capture unavailable. Check microphone access and try again.")
                     example == null -> SoundCaptureResult.Failure("No distinct sound was captured. Move closer to the sound and try again.")
                     else -> SoundCaptureResult.Example(example.feature)

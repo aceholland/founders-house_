@@ -1,12 +1,23 @@
 package org.guideagent.modules.extended
 
 import android.content.Context
+import android.os.Build
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipInputStream
 
 /** Provisions Vosk's packaged model archives into app-private storage, entirely offline. */
 internal object VoiceModels {
+    const val UNSUPPORTED_MESSAGE = "This device cannot run the bundled speech model. Use a phone with native ARM support for this feature."
+
+    // The x86 Android native bridge aborts with SIGILL while initializing the ARM64 decoder.
+    // Check both ABIs before loading native code. A real ARM phone or a native x86 build can proceed.
+    fun isSupported(context: Context): Boolean {
+        val nativeHost = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+        val installedAbi = context.applicationInfo.nativeLibraryDir?.substringAfterLast('/').orEmpty()
+        return !(nativeHost.startsWith("x86") && installedAbi.startsWith("arm64"))
+    }
+
     internal const val SPEECH_MODEL = "vosk-model-small-en-us-0.15"
     internal const val SPEAKER_MODEL = "vosk-model-spk-0.4"
     private val speechFiles = listOf("am/final.mdl", "graph/HCLr.fst", "graph/Gr.fst",
@@ -22,6 +33,7 @@ internal object VoiceModels {
     }
 
     @Synchronized fun speechPath(context: Context, active: () -> Boolean): File {
+        check(isSupported(context)) { UNSUPPORTED_MESSAGE }
         val directory = File(context.noBackupFilesDir, "offline_voice_models")
         check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare voice models" }
         return unpack(context, directory, SPEECH_MODEL, speechFiles, active)

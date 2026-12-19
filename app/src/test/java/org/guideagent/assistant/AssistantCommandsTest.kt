@@ -68,6 +68,16 @@ class AssistantCommandsTest {
         assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.STORIES), AssistantCommands.parse("Tell me a story"))
     }
 
+    @Test fun everyDisplayedToolNameOpensTheSameScreenByVoiceOrText() {
+        for (tool in AdditionalTool.entries) {
+            val command = AssistantCommand.OpenAdditional(tool)
+            assertEquals(command, AssistantCommands.parse(tool.title))
+            assertEquals(command, AssistantCommands.parse("Please open ${tool.title}"))
+            assertEquals(AssistantCommand.Clarify, AssistantCommands.parse("Don't open ${tool.title}"))
+        }
+        assertEquals(AssistantCommand.OpenAdditional(AdditionalTool.STORIES), AssistantCommands.parse("Open stories"))
+    }
+
     @Test fun feedbackCommandsRespectAtLeastOneEnabledChannel() {
         val turnOffSpeech = AssistantCommands.parse("Turn off speech") as AssistantCommand.SetChannel
         assertEquals(FeedbackChannel.SPEECH, turnOffSpeech.channel)

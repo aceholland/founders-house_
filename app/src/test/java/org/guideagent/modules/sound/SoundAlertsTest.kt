@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SoundAlertsTest {
+    @Test fun duplicateOrDelayedWindowsCannotConfirmARoadSound() {
+        for (type in listOf(SoundType.HORN, SoundType.SIREN, SoundType.SHOUT)) {
+            val alerts = SoundAlerts()
+            val sound = mapOf(type.labels.first() to 0.85f)
+            assertTrue(alerts.classify(sound, 0.5f, 100L).isEmpty())
+            assertTrue(alerts.classify(sound, 0.5f, 100L).isEmpty())
+            assertTrue(alerts.classify(sound, 0.5f, 5_000L).isEmpty())
+            assertEquals(type.haptic, alerts.classify(sound, 0.5f, 5_500L).single().haptic)
+            assertTrue(alerts.classify(sound, 0.5f, 10_000L).isEmpty())
+        }
+    }
+
     @Test fun roadSoundRequiresConfirmationAndRejectsWind() {
         val alerts = SoundAlerts()
         val siren = mapOf("Siren" to 0.81f)

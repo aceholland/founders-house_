@@ -49,6 +49,8 @@ internal class SharedMicWakeWord(context: Context, phrase: NamePhrase, private v
             }
         } catch (_: Exception) {
             if (!closed) unavailable()
+        } catch (_: LinkageError) {
+            if (!closed) unavailable()
         } finally {
             synchronized(this) { listening = false; discardAudio() }
         }

@@ -21,6 +21,16 @@ class GuideRiskTest {
         assertEquals(Haptic.STOP, result.haptic)
     }
 
+    @Test fun supportedNearReturnsOverrideFartherNamedObstaclesWithoutReactingToOneSpike() {
+        val objects = listOf(Obstacle("chair", Direction.AHEAD, 1.2f, true))
+        assertNull(supportedObstruction(0.5f, listOf(0.39f), objects, 0.75f))
+        assertNull(supportedObstruction(0.5f, listOf(0.39f, 1.1f), objects, 0.75f))
+        val near = requireNotNull(supportedObstruction(0.5f, listOf(0.39f, 0.42f), objects, 0.75f))
+        val event = GuideRisk().prioritize(objects + near, false, 0.5f, stopRange = 0.75f)
+        assertEquals(Priority.DANGER, event?.priority)
+        assertEquals(Haptic.STOP, event?.haptic)
+    }
+
     @Test fun distanceAndDirectionAreReadableAndStable() {
         val risk = GuideRisk()
         val first = Obstacle("chair", Direction.LEFT, 2.05f, false)

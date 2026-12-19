@@ -4,14 +4,14 @@ import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.Haptic
 import org.guideagent.core.Priority
 
-/** A detector box with missing range can obscure several directions, even when the floor has good depth. */
-internal class UnrangedDetections(private val boxes: List<GuideDetection>) {
-    private fun GuideDetection.overlaps(direction: Direction): Boolean = when (direction) {
-        Direction.LEFT -> directionFromCenter(left) == Direction.LEFT
-        Direction.RIGHT -> directionFromCenter(right) == Direction.RIGHT
-        Direction.AHEAD -> inImagePath
+/** A box centred in one corridor may also block a neighbouring opening. */
+internal fun occupiedDirections(measured: List<Pair<GuideDetection, Float>>, horizon: Float): Set<Direction> =
+    Direction.entries.filterTo(mutableSetOf()) { direction ->
+        measured.any { (box, metres) -> metres <= horizon && box.overlaps(direction) }
     }
 
+/** A detector box with missing range can obscure several directions, even when the floor has good depth. */
+internal class UnrangedDetections(private val boxes: List<GuideDetection>) {
     val directions = Direction.entries.filterTo(mutableSetOf()) { direction -> boxes.any { it.overlaps(direction) } }
 
     fun warning(heading: Direction?): FeedbackEvent? {

@@ -173,12 +173,7 @@ class GuideModule(
             relativeCamera = RelativeGuideCamera(activity, { detections, depth, latency, source ->
                 if (token == generation) {
                     val now = SystemClock.elapsedRealtime()
-                    val observations = detections.map { SceneObservation(it.label, it.direction) }
-                    RecentGuideScene.publish(System.currentTimeMillis(), now, observations)
-                    val explanation = "Camera-only view. Distance and corridor clearance are unavailable."
-                    latestGuidance = now to explanation
-                    val events = listOfNotNull(relativeGuideEvent(detections, depth), targetEvent(observations),
-                        routeEvent())
+                    val events = relativeObservations(detections, depth, System.currentTimeMillis(), now)
                     val updateStatus = previousSource != source || now - lastReport >= 2_000L
                     if (updateStatus) {
                         previousSource = source
@@ -211,6 +206,26 @@ class GuideModule(
                 "Guide unavailable. Use your mobility aid.", 1f, Haptic.NEAR)))
             false
         }
+    }
+
+    private fun relativeObservations(detections: List<GuideDetection>, depth: InverseDepthMap?,
+                                     capturedAt: Long, now: Long): List<FeedbackEvent> {
+        val observations = detections.map { SceneObservation(it.label, it.direction) }
+        RecentGuideScene.publish(capturedAt, now, observations)
+        val heading = (objective as? GuideObjective.Heading)?.direction
+        val obstacle = relativeGuideEvent(detections, depth, heading)
+        val target = targetEvent(observations)
+        val unresolved = if (heading != null && obstacle == null) FeedbackEvent("heading-unknown-$heading",
+            Priority.INFO, "Requested direction unresolved. Stop and check.", 0.2f, Haptic.NONE) else null
+        val explanation = when {
+            obstacle != null -> "${obstacle.message} Check with your mobility aid."
+            target != null -> target.message
+            unresolved != null -> unresolved.message
+            objective is GuideObjective.Target -> "Requested target is not confirmed in the current view. Keep checking."
+            else -> "Distance and corridor clearance are unavailable. Keep checking with your mobility aid."
+        }
+        latestGuidance = now to explanation
+        return listOfNotNull(obstacle, target, routeEvent(), unresolved)
     }
 
     private fun targetEvent(observations: List<SceneObservation>): FeedbackEvent? {
@@ -338,7 +353,7 @@ class GuideModule(
                                     EstimatedDepthSampler(frame, image, map, calibration), detections,
                                     capturedAt, start, estimated = true)
                                 if (!processed) processRelative(detections, map, capturedAt, start)
-                            } else unavailable(start)
+                            } else processRelative(detections, null, capturedAt, start)
                         }
                     } finally { image.bitmap.recycle() }
                 }
@@ -453,8 +468,7 @@ class GuideModule(
                         close += point.metres
                     }
                 }
-                if (close.size >= 2 && obstacles.none { it.inPath && it.metres <= 1.3f })
-                    obstacles += Obstacle("possible obstruction", directionFromCenter(x), close.sorted()[close.size / 2], true)
+                supportedObstruction(x, close, obstacles, envelope.stopRange)?.let { obstacles += it }
             }
             if (sampler.validPoints < 3) return false
             if (estimated) closingTracker.reset() else {
@@ -466,9 +480,10 @@ class GuideModule(
             depthQuality = if (estimated) "Calibrated model estimate" else "Direct metric depth"
             val heading = (objective as? GuideObjective.Heading)?.direction
             val unranged = UnrangedDetections(boxesWithoutRange)
+            val blocked = occupiedDirections(metricDetections, envelope.horizon) + unranged.directions
             val guide = if (!estimated && length > 0.30f)
                 geometry.assess(groundPoints, floorHeight != null, envelope, heading,
-                    observedAtMillis = frame.timestamp / 1_000_000L, unresolvedDirections = unranged.directions)
+                    observedAtMillis = frame.timestamp / 1_000_000L, unresolvedDirections = blocked)
             else null
             if (guide == null) geometry.reset()
             guide?.confirmedTerrain?.let { GuideHazardDrafts.remember(it, RouteGuideContext.snapshot(now, capturedAt), now, capturedAt) }
@@ -535,11 +550,8 @@ class GuideModule(
             risk.prioritize(emptyList(), false, runtime.profile.sensitivity)
             geometry.reset()
             depthQuality = if (map != null) "Relative camera depth" else depthWorker.status
-            val observations = detections.map { SceneObservation(it.label, it.direction) }
-            RecentGuideScene.publish(capturedAt, now, observations)
-            latestGuidance = now to "Distance and corridor clearance are unavailable. Keep checking with your mobility aid."
-            post { publishObservation(listOfNotNull(relativeGuideEvent(detections, map),
-                targetEvent(observations), routeEvent())) }
+            val events = relativeObservations(detections, map, capturedAt, now)
+            post { publishObservation(events) }
         }
 
         private fun unavailable(now: Long) {

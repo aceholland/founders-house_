@@ -146,7 +146,7 @@ private class RoutePanel(private val host: ToolActivity) {
         sourceCard.addView(savedButton)
         sourceCard.addView(exampleButton)
         sourceCard.addView(parkButton)
-        sourceCard.addView(ui.label("Import a local OSM XML export (.osm), an OpenSidewalks GeoJSON FeatureCollection or a ZIP containing its node and edge collections. OpenSidewalks uses Point _id and LineString _id, _u_id, _v_id and highway fields. Incline, width, curb and other supplied accessibility tags affect route costs. Limit 8 MB, 50,000 features, and 24 MB expanded ZIP data.", 16, ui.secondary))
+        host.addOptions(sourceCard, "supported map formats", ui.label("Import a local OSM XML export (.osm), an OpenSidewalks GeoJSON FeatureCollection or a ZIP containing its node and edge collections. OpenSidewalks uses Point _id and LineString _id, _u_id, _v_id and highway fields. Incline, width, curb and other supplied accessibility tags affect route costs. Limit 8 MB, 50,000 features, and 24 MB expanded ZIP data.", 16, ui.secondary))
         ui.addBlock(view, sourceCard)
 
         val planCard = ui.card()

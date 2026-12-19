@@ -2,8 +2,10 @@ package org.guideagent.ui
 
 import android.content.Context
 import android.os.Build
+import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -42,21 +44,41 @@ internal class AssistantPanel(
     val view = ui.column()
     private val home = ScrollView(context)
     private val homeList = ui.column()
-    private val toolsHeading = ui.label("Choose a tool", 29, ui.primary, true)
-    private val tools = ui.column()
+    private val toolsHeading = ui.label("Choose a tool", 28, ui.primary, true)
+    private val tools = ui.card(padding = 3)
+    private var activeMode = Mode.IDLE
+    private var choosingAnother = false
+    private val changeTool = ui.button("Change tool", false) {
+        choosingAnother = !choosingAnother
+        updateToolList()
+    }
     private val modeButtons = listOf(Mode.GUIDE, Mode.SOUND, Mode.CONTROL).associateWith { mode ->
-        ui.button("", false) { onMode(mode) }
+        ui.button("", false) {
+            choosingAnother = false
+            updateToolList()
+            onMode(mode)
+        }
     }
     private val tactile = TactilePanel(context, ui, onSend, onTouchCue, hasVibrator)
-    private val openRequest = ui.button("Ask Guide Agent", true) {
+    private val openRequest = ui.button("Ask Guide Agent", true, ::openRequestTapped)
+
+    private fun openRequestTapped() {
         showConversation()
         if (preferredInput == AssistantInput.VOICE_FIRST && voiceAvailable) onVoice()
+        else input.post {
+            if (chat.isShown && input.requestFocus()) {
+                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
     }
 
     private val chat = ui.column()
     private val scroll = ScrollView(context).apply { isFillViewport = true }
     private val thread = ui.column()
     private val messages = ui.column()
+    private val firstRequest = ui.textButton("Try “What is active?”") {
+        onSend("What is active?", RequestSource.SUGGESTION)
+    }
     private val busy = ui.label("", 16, ui.secondary).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = View.GONE
@@ -75,13 +97,15 @@ internal class AssistantPanel(
         setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
         background = ui.surface(ui.panel, ui.border, radius = 16)
     }
+    private val sendButton = ui.button("Send", true, ::sendTypedRequest).apply {
+        gravity = Gravity.CENTER
+        contentDescription = "Send assistant request"
+        isEnabled = false
+    }
     private val textRow = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(ui.button("Send", true, ::sendTypedRequest).apply {
-            gravity = Gravity.CENTER
-            contentDescription = "Send assistant request"
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(8) })
+        addView(sendButton, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(8) })
     }
     private val voiceButton = ui.button("Speak a request", false, onVoice)
     private val voiceNote = ui.label("", 16, ui.secondary)
@@ -92,12 +116,22 @@ internal class AssistantPanel(
     private var lastSource: RequestSource? = null
 
     fun setActiveMode(active: Mode) {
-        modeButtons.forEach { (mode, button) ->
-            val selected = mode == active
-            button.isSelected = selected
-            if (Build.VERSION.SDK_INT >= 30) button.stateDescription = if (selected) "Active" else null
-            if (selected) ui.styleRoseButton(button) else ui.styleButton(button, false)
-        }
+        if (activeMode != active) choosingAnother = false
+        activeMode = active
+        tactile.setActiveMode(active)
+        modeButtons.forEach { (mode, button) -> ui.styleModeRow(button, mode, mode == activeMode) }
+        updateToolList()
+    }
+
+    private fun updateToolList() {
+        val haptic = preferredInput == AssistantInput.HAPTIC_FIRST
+        tactile.view.visibility = if (haptic) View.VISIBLE else View.GONE
+        toolsHeading.visibility = if (!haptic && activeMode == Mode.IDLE) View.VISIBLE else View.GONE
+        tools.visibility = if (!haptic && (activeMode == Mode.IDLE || choosingAnother)) View.VISIBLE else View.GONE
+        changeTool.visibility = if (!haptic && activeMode != Mode.IDLE) View.VISIBLE else View.GONE
+        changeTool.text = if (choosingAnother) "Hide tool list" else "Change tool"
+        if (Build.VERSION.SDK_INT >= 30)
+            changeTool.stateDescription = if (choosingAnother) "Expanded" else "Collapsed"
     }
 
     init {
@@ -107,17 +141,31 @@ internal class AssistantPanel(
             chat.accessibilityPaneTitle = "Ask Guide Agent"
         }
         ui.addBlock(homeList, tactile.view, 4)
-        ui.addBlock(homeList, toolsHeading, 4)
+        ui.addBlock(homeList, toolsHeading, 8)
+        homeList.addView(changeTool)
         homeList.addView(tools)
-        ui.addBlock(homeList, openRequest, 8)
-        homeList.addView(ui.textButton("More assistance tools", onMoreTools))
-        homeList.addView(ui.textButton("How to use", onHelp))
+        ui.addBlock(homeList, openRequest, 12)
+        val links = LinearLayout(context)
+        val cfg = context.resources.configuration
+        val stackedLinks = cfg.fontScale >= 1.3f || cfg.screenWidthDp < 355
+        links.orientation = if (stackedLinks) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        listOf(ui.textButton("More assistance tools", onMoreTools), ui.textButton("How to use", onHelp))
+            .forEachIndexed { index, link ->
+                link.gravity = if (stackedLinks) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+                link.textSize = 16f
+                link.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8))
+                val size = if (stackedLinks) LinearLayout.LayoutParams(-1, -2)
+                    else LinearLayout.LayoutParams(0, -2, if (index == 0) 1.5f else 1f)
+                links.addView(link, size)
+            }
+        homeList.addView(links)
         home.addView(homeList)
         view.addView(home, LinearLayout.LayoutParams(-1, -1))
 
-        val back = ui.button("Back to tools", false, onLeaveChat)
+        val back = ui.textButton("Back to tools", onLeaveChat)
         chat.addView(back)
         thread.addView(ui.label("Ask Guide Agent", 26, ui.primary, true))
+        thread.addView(firstRequest)
         thread.addView(messages)
         thread.addView(busy)
         scroll.addView(thread)
@@ -128,25 +176,36 @@ internal class AssistantPanel(
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendTypedRequest(); true } else false
         }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                sendButton.isEnabled = !s.isNullOrBlank()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
     }
 
     fun updateProfile(updated: Profile) {
         val resetSelection = preferredInput != updated.assistantInput ||
             updated.assistanceNeeds != profile?.assistanceNeeds
         val haptic = updated.assistantInput == AssistantInput.HAPTIC_FIRST
-        tactile.view.visibility = if (haptic) View.VISIBLE else View.GONE
-        toolsHeading.visibility = if (haptic) View.GONE else View.VISIBLE
-        tools.visibility = toolsHeading.visibility
         tactile.updateProfile(updated, haptic && resetSelection)
         if (profile?.assistanceNeeds != updated.assistanceNeeds || profile?.guideAid != updated.guideAid ||
             profile?.language != updated.language) {
             val order = (AssistancePersonalization.recommendedModes(updated) + modeButtons.keys).distinct()
             tools.removeAllViews()
-            for (mode in order) {
+            for ((index, mode) in order.withIndex()) {
+                if (index > 0) tools.addView(View(context).apply {
+                    setBackgroundColor(ui.divider)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(-1, ui.dp(1)).apply {
+                    marginStart = ui.dp(64)
+                    marginEnd = ui.dp(12)
+                })
                 val button = modeButtons.getValue(mode)
                 button.text = AssistantLanguage.prompt(updated, mode)
-                ui.setButtonIcon(button, ui.modeIcon(mode), ui.primary)
-                tools.addView(button)
+                ui.styleModeRow(button, mode, mode == activeMode)
+                tools.addView(button, LinearLayout.LayoutParams(-1, -2))
             }
         }
         if (preferredInput != updated.assistantInput) {
@@ -159,6 +218,7 @@ internal class AssistantPanel(
             updateRequestButton()
         }
         profile = updated
+        updateToolList()
     }
 
     fun updateVoice(active: Boolean, note: String, available: Boolean = voiceAvailable) {
@@ -235,6 +295,7 @@ internal class AssistantPanel(
     fun clearMessages() {
         clearAction()
         messages.removeAllViews()
+        firstRequest.visibility = View.VISIBLE
     }
 
     fun showTouchControls() {
@@ -261,6 +322,7 @@ internal class AssistantPanel(
 
     private fun appendMessage(sender: String, message: String, fromUser: Boolean,
                               live: Boolean = true): LinearLayout {
+        firstRequest.visibility = View.GONE
         val bubble = ui.column().apply {
             background = ui.surface(if (fromUser) ui.roseLight else ui.panel, ui.divider, radius = 18)
             setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))

@@ -28,6 +28,12 @@ internal data class GuideDetection(
     val centreX: Float get() = (left + right) / 2f
     val centreY: Float get() = (top + bottom) / 2f
     val inImagePath: Boolean get() = left < 0.65f && right > 0.35f
+
+    fun overlaps(direction: Direction): Boolean = when (direction) {
+        Direction.LEFT -> directionFromCenter(left) == Direction.LEFT
+        Direction.RIGHT -> directionFromCenter(right) == Direction.RIGHT
+        Direction.AHEAD -> inImagePath
+    }
 }
 
 internal class GuideObjectDetector(context: Context) : AutoCloseable {
@@ -59,8 +65,13 @@ internal class GuideObjectDetector(context: Context) : AutoCloseable {
 }
 
 /** Monocular predictions can rank objects, but an uncalibrated result carries no metric claim. */
-internal fun relativeGuideEvent(detections: List<GuideDetection>, depth: InverseDepthMap?): FeedbackEvent? {
-    val candidates = detections.filter { it.inImagePath && it.area >= 0.035f }
+internal fun relativeGuideEvent(detections: List<GuideDetection>, depth: InverseDepthMap?,
+                               heading: Direction? = null): FeedbackEvent? {
+    // Keep central warnings first. An explicit side check can also report a peripheral box.
+    val candidates = detections.filter { it.inImagePath && it.area >= 0.035f }.ifEmpty {
+        if (heading == null) return null
+        detections.filter { it.overlaps(heading) }
+    }
     val predicted = candidates.mapNotNull { item ->
         depth?.boxPrediction(item.left, item.top, item.right, item.bottom)?.let { item to it }
     }

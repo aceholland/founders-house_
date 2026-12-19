@@ -38,7 +38,7 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
         skeleton.stop()
         referenceVideo.clear()
     }
-    val status = ui.label("Choose a taught phrase to begin.", 18, ui.secondary)
+    val status = ui.label("", 18, ui.secondary)
     val chooser = Spinner(host, Spinner.MODE_DROPDOWN).apply {
         contentDescription = "Choose a taught phrase or reference video"
         minimumHeight = ui.dp(56)
@@ -67,8 +67,7 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
         })
     }
     ui.addBlock(root, ui.card(ui.blue, ui.divider).apply {
-        addView(ui.label("Phrase and reference playback", 23, ui.primary, true))
-        addView(ui.label("Play enrolled signs using their saved hand and torso trajectories. Reference videos show labelled isolated ISL examples. Estimated skeleton depth can be viewed from different angles.", 18, ui.primary))
+        addView(ui.label("Choose a phrase or type its exact wording.", 18, ui.primary))
         addView(chooser)
         addView(caption)
         addView(ui.button("Use a short spoken caption", false) {
@@ -91,7 +90,8 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
             val learned = known.firstOrNull { signLabelKey(it.label) == key }
             val example = referenceIndex[key]
             if (learned == null && example == null) {
-                val message = "No taught or reference sign matches that exact phrase. Teach it in Communication first."
+                skeleton.visibility = View.GONE
+                val message = "Choose an available sign from the list, or teach this phrase in Sign and speak."
                 status.text = message
                 host.result(message, speak = false)
             } else if (learned != null) {
@@ -102,6 +102,7 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
                     host.status("Sign playback finished.")
                 }
                 host.result("Playing taught phrase ${learned.label}.", speak = false)
+                host.bringIntoView(skeleton)
             } else if (example != null) {
                 skeleton.visibility = View.GONE
                 referenceVideo.visibility = View.VISIBLE
@@ -110,6 +111,7 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
                     status.text = "Reference finished. Tap Play to repeat."
                 }, onError = { status.text = "The reference video could not be played." })
                 host.result("${example.sourceTitle} for ${example.label}.", speak = false)
+                host.bringIntoView(referenceVideo)
             }
         })
         addView(ui.button("Stop playback", false) {
@@ -119,16 +121,16 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
             host.status("Sign playback stopped.")
         })
         addView(skeleton, LinearLayout.LayoutParams(-1, ui.dp(280)))
+        skeleton.visibility = View.GONE
         addView(referenceVideo, LinearLayout.LayoutParams(-1, ui.dp(280)))
         addView(status)
-        addView(ui.label("Change viewing angle", 18, ui.primary))
-        addView(angle)
+        if (known.isNotEmpty()) {
+            addView(ui.label("Change skeleton viewing angle", 18, ui.primary))
+            addView(angle)
+        }
         if (reference.isNotEmpty()) addView(ui.label(ReferenceSignLibrary.CREDIT, 14, ui.secondary))
     })
-    if (known.isEmpty()) {
-        root.addView(ui.label(if (stored == null) "Saved sign templates could not be read."
-            else "Teach a sign phrase in Communication to make it available here.", 18, ui.secondary))
-    }
+    if (stored == null) root.addView(ui.label("Saved sign templates could not be read.", 18, ui.secondary))
     ui.addBlock(root, mediaPanel.view)
     ui.addBlock(root, personalSignVideoPanel(host) {
         referenceIndex = playbackReferences(host)

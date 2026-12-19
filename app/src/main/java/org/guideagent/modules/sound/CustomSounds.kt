@@ -185,7 +185,7 @@ internal class CustomSoundAlerts(private val matcher: CustomSoundMatcher) {
             candidateId = null
             consecutive = 0
         } else {
-            consecutive = if (candidateId == match.sound.id && nowMs - lastCandidateMs <= 1_600)
+            consecutive = if (candidateId == match.sound.id && nowMs - lastCandidateMs in consecutiveSoundWindowMs)
                 (consecutive + 1).coerceAtMost(2) else 1
             candidateId = match.sound.id
             lastCandidateMs = nowMs

@@ -43,6 +43,19 @@ sealed interface AssistantCommand {
 
 /** Explicit commands are routed locally without waiting for a model. */
 object AssistantCommands {
+    private val toolByName = buildMap {
+        for (tool in AdditionalTool.entries) {
+            put(normalize(tool.title), tool)
+            put(normalize(tool.request), tool)
+        }
+        put("stories", AdditionalTool.STORIES)
+        put("signs", AdditionalTool.SIGNS)
+        put("communication", AdditionalTool.COMMUNICATE)
+        put("braille", AdditionalTool.BRAILLE)
+        put("routes", AdditionalTool.ROUTE)
+        put("scene memory", AdditionalTool.SCENE)
+    }
+
     private val modePhrases = mapOf(
         Mode.GUIDE to setOf("guide", "obstacle", "obstacles", "distance", "vision", "walk", "walking",
             "ahead", "in front", "collision", "drop off"),
@@ -110,7 +123,7 @@ object AssistantCommands {
         if (text in setOf("recenter", "recenter pointer", "recenter head pointer", "calibrate pointer",
                 "calibrate head pointer", "पॉइंटर रीसेट करो")) return AssistantCommand.Recenter
 
-        val additional = AdditionalTool.entries.firstOrNull { normalize(it.request) == text }
+        val additional = toolByName[text] ?: toolByName[text.removePrefix("open ").removePrefix("the ")]
             ?: when {
                 text in setOf("more tools", "show more tools", "open more assistance tools", "other tools", "अधिक सहायता उपकरण") ->
                     AdditionalTool.HUB

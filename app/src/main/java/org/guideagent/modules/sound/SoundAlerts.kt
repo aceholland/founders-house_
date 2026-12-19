@@ -4,6 +4,9 @@ import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.Haptic
 import org.guideagent.core.Priority
 
+// Built-in and learned sounds use the same overlapping microphone windows.
+internal val consecutiveSoundWindowMs = 1L..1_600L
+
 enum class SoundType(
     val message: String,
     val labels: Set<String>,
@@ -30,8 +33,11 @@ class SoundAlerts {
     private data class State(var consecutive: Int = 0, var lastSeenMs: Long = Long.MIN_VALUE,
                              var score: Float = 0f, var active: Boolean = false)
     private val states = SoundType.entries.associateWith { State() }
+    private var previousWindowMs: Long? = null
 
     fun classify(scores: Map<String, Float>, sensitivity: Float, nowMs: Long): List<FeedbackEvent> {
+        val consecutiveWindow = previousWindowMs?.let { nowMs - it in consecutiveSoundWindowMs } == true
+        previousWindowMs = nowMs
         val wind = maxOf(scores["Wind"] ?: 0f, scores["Wind noise (microphone)"] ?: 0f)
         return SoundType.entries.mapNotNull { type ->
             val state = states.getValue(type)
@@ -41,7 +47,7 @@ class SoundAlerts {
             val confounder = if (type == SoundType.SHOUT) maxOf(wind, scores["Hubbub, speech noise, speech babble"] ?: 0f) else wind
             val accepted = score >= threshold && (!type.roadSound || score - confounder >= 0.22f)
             if (accepted) {
-                state.consecutive++
+                state.consecutive = if (consecutiveWindow) (state.consecutive + 1).coerceAtMost(2) else 1
                 if (!type.roadSound || state.consecutive >= 2 || score >= 0.94f) {
                     state.active = true
                     state.score = score

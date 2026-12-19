@@ -1,16 +1,18 @@
 # Guide Agent
 
-Guide Agent 0.8.2 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
+Guide Agent 0.8.3 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
 
 The [checkpoint tracker](docs/checkpoints.md) maps each item in the supplied build document to its implementation, measurements and remaining field work. Follow the [airplane-mode demo](docs/demo_script.md) to reproduce the shared route and classroom examples.
 
 ## Install on an Android phone
 
-Open the [Guide Agent install page](https://aceholland.github.io/founders-house_/) on your phone and tap **Download for Android**. Open the downloaded file, tap **Install** or **Update**, then **Open**. If Android asks, allow installation from the app opening the download. [Release downloads](https://github.com/aceholland/founders-house_/releases/tag/v0.8.2)
+Open the [Guide Agent install page](https://aceholland.github.io/founders-house_/?v=0.8.3) on your phone and tap **Download for Android**. Open the downloaded file, tap **Install** or **Update**, then **Open**. If Android asks, allow installation from the app opening the download. [Release downloads](https://github.com/aceholland/founders-house_/releases/tag/v0.8.3)
 
 ## Use Guide Agent
 
 On first launch, read the safety information and choose your assistance preferences. On the **Assistant** screen, tap one action.
+
+<img src="docs/screenshots/0.8.3-home.png" alt="The home screen groups obstacle alerts, sound monitoring and hands-free control above Ask Guide Agent." width="230"> <img src="docs/screenshots/0.8.3-active.png" alt="Sound is listening. Stop, Test feedback and Change tool are available." width="230">
 
 | What you want to do | How to start |
 | --- | --- |
@@ -20,7 +22,9 @@ On first launch, read the safety information and choose your assistance preferen
 
 After you start a tool, watch or listen for its status. Guide confirms once it processes a camera frame. Sound confirms once it analyzes microphone input. Hands-free control needs to see your face before the pointer is ready. If input stops, the app gives a recovery hint. Tap **Test feedback** to try your selected outputs without waiting for a real event. In the touch and vibration menu, use **Next tool** and the selected tool’s Start button.
 
-Tap **Stop** to finish. Choose **How to use** for help on the phone. **More assistance tools** includes reading, stories, routes and forms. **Modes & settings** lets you change how the assistant responds.
+Tap **Change tool** to switch during monitoring or **Stop** to finish. Choose **How to use** → **Test feedback** to check your outputs before starting. **Modes & settings** lets you change how the assistant responds.
+
+Open **More assistance tools** for reading, sign communication, Braille, stories, routes and forms. You can also tap **Ask Guide Agent**, type a tool's name such as “Open Braille reader” and tap **Send**. If an answer is above the visible area, tap **View result** or the update alongside **Back**. For a quick reading test, choose **Read a selected image** and pick an image of clear printed text.
 
 ## Build and install
 
@@ -41,16 +45,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 To build a smaller APK for a modern ARM64 Android phone, append `-PguideAgentAbi=arm64-v8a` to the build command. The default multi-ABI debug APK targets ARM64, ARMv7 and 32-bit x86, the three architectures supplied by the pinned MediaPipe Tasks native libraries. An emulator needs one of these supported architectures. The development-machine script prints the output location and will keep the APK on the build drive if the project drive has insufficient space.
 
-Both 0.8.2 demo APKs passed signature verification, use the same signing certificate as 0.8.1 and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
+Both 0.8.3 demo APKs passed signature verification, use the same signing certificate as 0.8.2 and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
 
 | APK | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `guide-agent-0.8.2-arm64.apk` | 211,862,599 | `6b7e1d1abe96b7eef74f54afcd1678854c4751d21a8dfb152bea5686e95fb4e3` |
-| `guide-agent-0.8.2-universal.apk` | 332,346,829 | `268598e8cd05467ccf4a90a12d54bbef249b88bd4ecdc7546c6c2e8b7724e51a` |
+| `guide-agent-0.8.3-arm64.apk` | 211,878,979 | `57a2291e283f89624d16c66db3c04e68071c23b5f366c72b889ddc021a15114c` |
+| `guide-agent-0.8.3-universal.apk` | 332,363,209 | `49b69e498aa9028c9a4fa43a06c9b89105bea14412f0cb00f1cb1f368373a4c0` |
 
 Build-time dependencies require connectivity initially. Gradle verifies 64 model, language, configuration, reference, lesson and map assets by SHA-256. These include 30 authentic ISL videos and Curbcut's released surface model. The merged APK omits Android network permissions and MediaPipe's optional remote diagnostic transport components. Vosk unpacks its bundled model archives into private storage during first use.
 
-For metric Guide observations, prepare a phone with Depth API support and a current installation of Google Play Services for AR before going offline. Other Android phones can run the camera-only detection and relative-depth fallback. Prepare offline speech recognition and text-to-speech language packs before airplane mode. Voice requests and captions using Android's on-device recognizer require Android 12+ and an available language pack. Text and touch requests work across the supported Android versions. To use hands-free Control or verified system-screen reading, enable Guide Agent in Android Accessibility settings and follow the permission prompts.
+For metric Guide observations, prepare a phone with Depth API support and a current installation of Google Play Services for AR before going offline. Other Android phones can run the camera-only detection and relative-depth fallback. Install a local text-to-speech voice for spoken replies. Android's own offline speech input requires Android 12+ and an installed language pack. English requests can also use the bundled Vosk model on supported devices, including Android 8–11. Wait for the listening prompt on first use while the model unpacks. Text and touch requests work across the supported Android versions. To use hands-free Control or verified system-screen reading, enable Guide Agent in Android Accessibility settings and follow the permission prompts.
 
 With a supported, unlocked Android test device connected and dependencies already cached, use the following to rerun the app's automated Android checks in airplane mode.
 
@@ -118,7 +122,7 @@ The wheelchair surface tool runs the MIT-licensed Curbcut model on two-second ac
 | Text and handwriting | Tesseract printed English/Hindi and PP-OCRv5 for English, Devanagari, Tamil and Telugu. Camera, image or TXT input, voice correction, extractive outlines and questions with answers linked to numbered passages. |
 | Scene and memory | EfficientDet directions and fresh Guide distance observations, questions about current objects, counts and nearest items, opt-in saved summaries, semantic search, revisit baseline and reported observation changes. Trusted-contact fallback. |
 | Social cues | Optional face-blendshape descriptions of visible facial movements, quiet vibration, and consent-based known-person template enrollment and one-shot matching using the trained Intel Open Model Zoo face embedding model. |
-| Communication | Offline ISL isolated-sign recognition from 30 authentic INCLUDE recordings spanning 25 labels, plus up to 50 user-taught phrases. Match review and speech/text replies. Short speech captions use Android's offline recognizer. Clinic lesson prompts help users teach more phrases. |
+| Communication | Offline ISL isolated-sign recognition from 30 authentic INCLUDE recordings spanning 25 labels, plus up to 50 user-taught phrases. Match review and speech/text replies. Short speech captions use on-device speech input. Clinic lesson prompts help users teach more phrases. |
 | Sign playback and media | Authentic INCLUDE references, taught hand/body landmarks, up to 100 user-linked exact-phrase videos, local video with timed SRT/VTT captions and a bundled 20-second classroom practice video. |
 | Accessible stories | Six original English/Hindi stories across two reading levels with word and caption stepping, optional narration, matching sign media and local text import. The reading-level flow adapts the starred Ajay Gujja Kahani project. |
 | Routing and accessibility reports | Local pedestrian map import, bundled Bengaluru map, mobility constraints and foreground GPS. Motion and camera suggestions, reviewed report exchange, expiry, advance Guide advisories and exportable corroborated hazard counts. |
@@ -148,11 +152,15 @@ Speaker comparison remains experimental and vulnerable to forged or replayed aud
 
 ## Interface and privacy
 
-Home uses three task buttons on an ivory background. Conversation, extra tools, help and settings open separately. Native controls have descriptive labels, scalable text and touch targets of at least 48 dp. The stop action stays visible during monitoring and text identifies urgent priority.
+Home groups the three main tasks in one list. During monitoring, the list folds away until you select **Change tool**. Conversation, extra tools, help and settings open separately. Native controls have descriptive labels, scalable text and touch targets of at least 48 dp. The stop action stays visible during monitoring and text identifies urgent priority.
 
 Camera and microphone sessions are explicit and offline. Guide and Sound pause on leaving the activity. The accessible Control foreground service can continue outside the app until the user stops it. Route GPS uses precise foreground location only by explicit selection. Other sensor tools open while stationary. The optional inline voice challenge during Guide does not need to pause its camera. System permissions and accessibility settings are controlled by Android.
 
 ## Verification and known limitations
+
+- Version 0.8.3 passed **218 JVM tests across 53 classes** and **17 Android integration tests** on the final ARM64 APK in airplane mode, with no skips. Android checks included the camera, recorded siren and horn alerts, form review, the provider autofill test, signed lesson playback and the speech compatibility guard. One virtual camera frame took **835 ms** to process on the translating emulator. The 500 ms warning target and 10 FPS target remain unverified on a physical phone. Android lint reported zero errors and 103 warnings, including 92 text localization warnings.
+- In the 0.8.3 Android 14 emulator checks, the app opened all 14 entries in **More assistance tools**. Separate interactive checks read two lines of a synthetic classroom note, opened Braille by typed command, and reported scene observations and a missing face from a virtual camera. At 200% font size on a 320 × 640 display, the main tools remained reachable and **Stop** remained visible during monitoring.
+- The emulator's ARM64 translation layer crashed while initializing Vosk. Version 0.8.3 detects that combination and disables the incompatible decoder there. System recognition, if installed, and typed requests remain available. A separate native x86-64 test build decoded synthetic English speech for “start guide”, “listen for sounds” and “start hands free control”, routed all three correctly and rejected silence. This did not exercise a real phone microphone or speaker verification.
 
 - Version 0.8.2 passed **212 JVM tests across 53 classes** and **12 Android integration tests** on the final ARM64 APK in airplane mode. The Android 14 emulator processed a virtual camera frame, classified recorded siren and horn samples, opened Android accessibility and permission settings, and played a signed story. In a separate manual check, starting Sound and tapping **Test feedback** displayed the expected messages. Lint reported zero errors and 97 warnings. Physical haptics, real head gestures and actual obstacle distances on the Vivo remain unverified.
 
@@ -175,7 +183,7 @@ Camera and microphone sessions are explicit and offline. Guide and Sound pause o
 - Curbcut predicts smooth, rough or bump on upstream training data. Mounted wheelchair accuracy, kerb/closure inference from motion, a 100-phrase signer-approved clip bank, and handwriting error on a representative 100-line dataset remain unmeasured or unbuilt. The app does not steer or brake a wheelchair. The research alternatives Gemma 3n and IndicConformer have no verified deployment in this version.
 - Basic tactile Braille requires an actual vibrator and deliberate use. Contracted Braille, wider Bharati language coverage and refreshable display integration are future work. Deafblind user studies are outstanding.
 - Voice enrollment, speaker/liveness performance, successful real-user challenges, third-party app interoperability and payment security require physical and security testing. Protected actions use a finite command list. Android, external app and payment authentication remain in place. Calls, messages and payments require an external app and available connectivity.
-- Registration handoff requires a compatible native Android form with a unique full-name field and recognized autofill hints. Browser forms, embedded web pages, credentials, payment fields and submission are outside its scope. Live hospital and client systems, physical kiosk screens, bank transactions and an end-to-end spoken interview with a real user remain untested. The interview currently asks questions in English. A working local TTS voice and on-device recognition service are required for continuous voice input.
+- Registration handoff requires a compatible native Android form with a unique full-name field and recognized autofill hints. Browser forms, embedded web pages, credentials, payment fields and submission are outside its scope. Live hospital and client systems, physical kiosk screens, bank transactions and an end-to-end spoken interview with a real user remain untested. The interview currently asks questions in English. The spoken interview needs a local TTS voice and compatible offline speech input.
 - The app is supplemental assistance. A safe live demo requires a stationary indoor test, an appropriate mobility aid and a spotter, followed by supervised device and user evaluation.
 
 ## Repository layout and provenance

@@ -16,6 +16,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
     private val ui = host.ui
     private val store = VoiceTemplateStore(host)
     private val capture = OfflineSpeakerCapture(host)
+    private val voiceSupported = VoiceModels.isSupported(host)
     private val paymentOnly = host.intent.getBooleanExtra(ToolActivity.EXTRA_RETURN_TO_PAYMENT, false)
     private val registrationTool = AdditionalTool.entries.firstOrNull {
         it.name == host.intent.getStringExtra(ToolActivity.EXTRA_REGISTRATION_MATCH) &&
@@ -52,9 +53,13 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         view.addView(ui.label("Pause walking before using voice workflows. Guide and Sound monitoring pause on this screen.", 17, ui.primary))
         ui.addBlock(view, ui.card(ui.roseLight).apply {
             addView(enrollmentStatus)
-            addView(ui.label("Enroll three English voice samples using your Android screen lock. Your encrypted speaker template stays on this phone.", 17, ui.primary))
-            addView(enrollButton)
-            addView(workflowButton)
+            if (voiceSupported) {
+                addView(ui.label("Enroll three English voice samples using your Android screen lock. Your encrypted speaker template stays on this phone.", 17, ui.primary))
+                addView(enrollButton)
+                addView(workflowButton)
+            } else {
+                addView(ui.label(VoiceModels.UNSUPPORTED_MESSAGE, 17, ui.primary))
+            }
             addView(eraseButton)
         })
         view.addView(ui.label("Voice matching is experimental and can be fooled by recorded or generated speech. Payment requires separate Android and payment-app authorization.", 16, ui.secondary))
@@ -67,10 +72,9 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         ui.addBlock(view, promptCard)
         if (requiredCommand == null) {
             val commands = ui.card()
-            commands.addView(ui.label("Supported commands", 20, ui.primary, true))
-            commands.addView(ui.label(VoiceWorkflowCommands.approvedCommands.joinToString("\n"), 18, ui.primary))
             commands.addView(hearCommands)
-            ui.addBlock(view, commands)
+            commands.addView(ui.label(VoiceWorkflowCommands.approvedCommands.joinToString("\n"), 18, ui.primary))
+            host.addOptions(view, "supported commands", commands)
         }
         host.addCleanup {
             val wasActive = purpose != null
@@ -140,6 +144,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         phrase.text = issued.phrase.replaceFirstChar { it.uppercase() }
         refreshControls()
         host.status("Challenge ready. Listen to it, then start recording.")
+        host.bringIntoView(promptCard)
         speakChallenge()
     }
 
@@ -333,7 +338,11 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
 
     private fun refreshControls() {
         val sessionsActive = purpose != null
-        enrollmentStatus.text = if (enrolled) "Owner voice enrolled" else "Owner voice not enrolled"
+        enrollmentStatus.text = when {
+            !voiceSupported -> "Voice matching unavailable"
+            enrolled -> "Owner voice enrolled"
+            else -> "Owner voice not enrolled"
+        }
         enrollButton.text = if (enrolled) "Replace owner voice" else "Enroll owner voice"
         ui.styleButton(enrollButton, !enrolled)
         enrollButton.isEnabled = !sessionsActive

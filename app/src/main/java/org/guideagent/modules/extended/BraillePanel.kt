@@ -93,8 +93,7 @@ private class BraillePanel(private val host: ToolActivity) {
     }
 
     init {
-        view.addView(ui.label("Six-dot reader", 24, ui.primary, heading = true))
-        view.addView(ui.label("Read one uncontracted English or Hindi Braille cell at a time. Tap or activate each dot deliberately. A raised dot gives a short vibration.", 16, ui.secondary))
+        view.addView(ui.label("Tap each dot. A raised dot gives a short vibration.", 16, ui.secondary))
         if (!host.runtime.hasVibrator()) {
             view.addView(ui.label("This device reports no vibrator. Use the displayed cells or your screen reader.", 16, ui.warning))
         } else if (!host.runtime.profile.vibration) {
@@ -107,7 +106,8 @@ private class BraillePanel(private val host: ToolActivity) {
         alertCard.addView(currentAlert)
         alertCard.addView(lastAlert)
         alertCard.addView(ui.label("After a sensor mode pauses, its most recent alert remains available during this app session.", 16, ui.secondary))
-        ui.addBlock(view, alertCard)
+        if (host.runtime.braille.mostRecentAlert() != null || host.runtime.braille.currentAlert() != null)
+            ui.addBlock(view, alertCard)
 
         val inputCard = ui.card()
         inputCard.addView(ui.label("Braille code", 18, ui.primary, heading = true).apply { labelFor = languageChoice.id })
@@ -148,6 +148,7 @@ private class BraillePanel(private val host: ToolActivity) {
         reader.addView(statusButton)
         reader.addView(ui.label("Feel cell status gives a short pulse for a symbol, a medium pulse for a space, or a long pulse for an unsupported character. Unsupported characters occupy their own position and never activate a dot.", 16, ui.secondary))
         ui.addBlock(view, reader)
+        if (alertCard.parent == null) host.addOptions(view, "sensor alerts", alertCard)
         view.addView(ui.label("Supports basic English UEB and Hindi Bharati 2.1 letters, common conjuncts, numbers and punctuation. Other scripts, contractions and specialized notation may need a full translation tool. This touchscreen vibration reader needs a user who can locate its six touch areas and has a working device vibrator.", 16, ui.secondary))
         updateAlertAvailability()
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -215,6 +216,7 @@ private class BraillePanel(private val host: ToolActivity) {
         translationStatus.text = "$source. $description"
         host.status(description)
         render()
+        if (count > 0) host.bringIntoView(position)
     }
 
     private fun move(amount: Int) {

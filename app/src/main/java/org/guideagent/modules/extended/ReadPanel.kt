@@ -43,6 +43,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
     val ui = host.ui
     val root = ui.column()
     val preview = ImageView(host).apply {
+        visibility = View.GONE
         scaleType = ImageView.ScaleType.FIT_CENTER
         background = ui.surface(ui.neutral, ui.border)
         contentDescription = "Live camera preview in memory"
@@ -69,9 +70,11 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
     val modelDescription = ui.label("", 16, ui.secondary).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    root.addView(advanced)
-    root.addView(modelDescription)
-    root.addView(singleLine)
+    val recognitionOptions = ui.column().apply {
+        addView(advanced)
+        addView(modelDescription)
+        addView(singleLine)
+    }
 
     fun request(): OcrRequest {
         val code = codes[language.selectedItemPosition.coerceIn(codes.indices)]
@@ -153,7 +156,6 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             val readyAt = SystemClock.uptimeMillis() + 900L
             host.runtime.cancelAssistantSpeech()
             host.clearResult()
-            host.status("Point the rear camera towards the text, then capture.")
             host.startCamera(front = false, maxSide = 1440, intervalMs = 250, preview = preview) frame@{ bitmap, now ->
                 if (generation.get() != token || now < readyAt || !capture.compareAndSet(true, false)) return@frame
                 val selected = requestedReading.get()
@@ -168,6 +170,9 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
                     displayReading(reading, selected.language, fromCamera = true)
                 }
             }
+            host.status(if (captureImmediately) "Hold still while the camera captures text."
+                else "Point at the text, then tap Capture.")
+            if (!captureImmediately) host.bringIntoView(preview)
         }
     }
 
@@ -187,10 +192,6 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             }).also { root.addView(it.view, 0) }
     }
 
-    root.addView(ui.button("Start camera", true) {
-        capture.set(false)
-        startCamera()
-    })
     root.addView(ui.button(if (kiosk) "Read screen now" else "Capture and read", true) {
         if (!running || !host.cameraRunning()) startCamera(captureImmediately = true)
         else {
@@ -198,6 +199,10 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             capture.set(true)
             host.status("Capturing the next camera frame.")
         }
+    })
+    root.addView(ui.button("Start camera", false) {
+        capture.set(false)
+        startCamera()
     })
     root.addView(ui.button("Stop camera", false) {
         generation.incrementAndGet()
@@ -234,6 +239,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
             }, "GuideImageOCR").start()
         }
     })
+    host.addOptions(root, "recognition settings", recognitionOptions)
     root.addView(confidence)
     root.addView(extracted)
     root.addView(ui.button("Read text aloud", false) {
@@ -328,7 +334,7 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean, payment: KioskP
                 .setPositiveButton("Clear") { _, _ -> corrections.clear(); host.status("Corrections cleared.") }
                 .show()
         })
-        ui.addBlock(root, correctionCard)
+        host.addOptions(root, "saved corrections", correctionCard)
     }
     host.addCleanup {
         generation.incrementAndGet()
@@ -401,12 +407,14 @@ private fun buildPaymentPanel(host: ToolActivity): KioskPaymentForm {
     root.addView(amount)
     root.addView(ui.button("Dictate rupee amount", false) {
         host.listenTranscript { text ->
-            val number = text.lowercase(java.util.Locale.ROOT).replace(",", "")
-                .replace("rupees", "").replace("rupee", "").trim()
-            if (Regex("[0-9]{1,9}(\\.[0-9]{1,2})?").matches(number)) {
+            val number = PaymentReview.dictatedAmount(text)
+            if (number != null) {
                 amount.setText(number)
                 host.speak("Review amount: $number rupees")
-            } else host.status("Say the amount as digits, or edit the amount field.")
+            } else {
+                amount.text.clear()
+                host.status("Say each digit separately, for example one two point five zero, or type the amount.")
+            }
         }
     })
 
@@ -439,6 +447,7 @@ private fun buildPaymentPanel(host: ToolActivity): KioskPaymentForm {
         val confirmation = "Practice payment review.\n${summary(payment)}"
         practiceSummary.text = confirmation
         practiceSummary.visibility = View.VISIBLE
+        host.bringIntoView(practiceSummary)
         host.status("Practice review ready. No payment app was opened.")
         host.speak(confirmation)
     })

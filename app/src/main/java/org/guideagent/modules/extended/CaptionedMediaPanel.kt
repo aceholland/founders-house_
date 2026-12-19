@@ -75,7 +75,7 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
 
     init {
         view.addView(ui.label("Signs over local video", 23, ui.primary, true))
-        view.addView(ui.label("Choose a video on your phone and its matching SRT or WebVTT captions. An exact taught phrase or INCLUDE reference sign can play in a window over the video. All other cues remain readable captions.", 17, ui.secondary))
+        view.addView(ui.label("Try the lesson or choose a video with matching SRT or WebVTT captions.", 17, ui.secondary))
         view.addView(ui.button("Open classroom practice video", false) {
             releasePlayer()
             captionGeneration++
@@ -225,7 +225,8 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
             if (video.ready) {
                 updateAt(position)
                 startTicking()
-                host.status("Local video playing with captions.")
+                host.status(if (cues.isEmpty()) "Video playing without captions." else "Video playing with captions.")
+                host.bringIntoView(video)
             }
             updateControls()
         }

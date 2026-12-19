@@ -1,6 +1,5 @@
 package org.guideagent.modules.extended
 
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -113,14 +112,17 @@ private class StoryPanel(private val host: ToolActivity) {
             }
             addView(level)
             addView(picker)
-            addView(editor)
-            addView(ui.button("Choose local text file", false, ::importText))
             addView(ui.button("Open this story", true) { prepare(editor.text.toString(), reveal = true) })
-            addView(ui.label("Captions stay visible. Taught signs and available INCLUDE reference words can be played alongside the text. Enroll additional phrases with a fluent signer.", 17, ui.secondary))
+            host.addOptions(this, "story editor", ui.column().apply {
+                addView(editor)
+                addView(ui.button("Choose local text file", false, ::importText))
+                addView(ui.button("Read edited story", true) { prepare(editor.text.toString(), reveal = true) })
+            })
         })
         ui.addBlock(view, ui.card(ui.blue, ui.divider).apply {
             addView(ui.label("Read along", 23, ui.primary, true))
             addView(progress)
+            addView(play)
             addView(caption)
             addView(highlighted)
             val stage = FrameLayout(host).apply {
@@ -130,7 +132,6 @@ private class StoryPanel(private val host: ToolActivity) {
             }
             addView(stage, LinearLayout.LayoutParams(-1, ui.dp(260)))
             addView(visualStatus)
-            addView(play)
             addView(previous)
             addView(next)
             addView(previousSentence)
@@ -163,8 +164,10 @@ private class StoryPanel(private val host: ToolActivity) {
         units = steps
         index = 0
         render(playVisual = false)
-        host.status("Story ready. Choose Play when ready.")
-        if (reveal) caption.requestRectangleOnScreen(Rect(0, 0, caption.width, caption.height), false)
+        if (reveal) {
+            host.status("Story ready. Tap Play story.")
+            host.bringIntoView(progress)
+        }
     }
 
     private fun importText() {
@@ -195,6 +198,8 @@ private class StoryPanel(private val host: ToolActivity) {
         if (units.isEmpty()) return
         running = true
         play.text = "Pause story"
+        host.status("")
+        host.bringIntoView(play)
         render(playVisual = true)
     }
 

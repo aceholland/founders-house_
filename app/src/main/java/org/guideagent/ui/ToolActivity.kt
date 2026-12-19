@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -19,7 +20,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -63,6 +67,8 @@ class ToolActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var resultView: TextView
     private lateinit var alertView: TextView
+    private lateinit var responseButton: Button
+    private lateinit var scroll: ScrollView
     private var resumed = false
     private var camera: ToolCamera? = null
     private var previewView: ImageView? = null
@@ -106,7 +112,18 @@ class ToolActivity : Activity() {
             setBackgroundColor(ui.background)
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
         }
-        root.addView(ui.button("Back", false) { finish() })
+        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        bar.addView(ui.textButton("Back") { finish() }, LinearLayout.LayoutParams(-2, -2))
+        responseButton = ui.button("", false) {
+            scroll.smoothScrollTo(0, statusView.top)
+        }.apply {
+            visibility = View.GONE
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 16f
+        }
+        bar.addView(responseButton, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(bar)
         alertView = ui.label("", 22, ui.danger, true).apply {
             visibility = View.GONE
             setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
@@ -122,7 +139,7 @@ class ToolActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             visibility = View.GONE
         }
-        val scroll = ScrollView(this).apply {
+        scroll = ScrollView(this).apply {
             isFillViewport = true
             val contents = ui.column()
             contents.addView(ui.label(tool.title, 28, ui.primary, true))
@@ -147,6 +164,9 @@ class ToolActivity : Activity() {
                 AdditionalTool.CONTACT -> buildTrustedContactPanel(this@ToolActivity)
             })
             addView(contents)
+            setOnScrollChangeListener { _, _, y, _, _ ->
+                if (y <= statusView.top) responseButton.visibility = View.GONE
+            }
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -178,11 +198,52 @@ class ToolActivity : Activity() {
         }
     }
 
-    internal fun status(message: String) = onMain {
-        if (::statusView.isInitialized && !isDestroyed && statusView.text.toString() != message) {
-            statusView.text = message
-            statusView.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
+    internal fun addOptions(parent: LinearLayout, name: String, options: View) {
+        options.visibility = View.GONE
+        val toggle = ui.button("Show $name", false) {}
+        toggle.setOnClickListener {
+            val expand = options.visibility != View.VISIBLE
+            options.visibility = if (expand) View.VISIBLE else View.GONE
+            toggle.text = if (expand) "Hide $name" else "Show $name"
+            if (expand) bringIntoView(toggle)
         }
+        parent.addView(toggle)
+        parent.addView(options)
+    }
+
+    /** Align the requested control or media player after its new size is known. */
+    internal fun bringIntoView(view: View) {
+        view.post {
+            if (!resumed || !view.isShown || !::scroll.isInitialized) return@post
+            val bounds = Rect()
+            view.getDrawingRect(bounds)
+            scroll.offsetDescendantRectToMyCoords(view, bounds)
+            scroll.smoothScrollTo(0, (bounds.top - ui.dp(8)).coerceAtLeast(0))
+        }
+    }
+
+    internal fun status(message: String) = onMain {
+        if (::statusView.isInitialized && !isDestroyed) {
+            if (statusView.text.toString() != message) {
+                statusView.text = message
+                statusView.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
+            }
+            showResponseLink(message)
+        }
+    }
+
+    // Keep the current action in place while a camera, conversation or form is open.
+    private fun showResponseLink(message: String) {
+        if (!::scroll.isInitialized) return
+        val hasResult = resultView.visibility == View.VISIBLE
+        val label = if (hasResult && message == getString(org.guideagent.R.string.tool_result_ready))
+            "View result" else message
+        if (responseButton.text.toString() != label) {
+            responseButton.text = label
+            responseButton.contentDescription = if (label.length > 100) "Read full update" else label
+        }
+        responseButton.visibility = if (scroll.scrollY > statusView.top && label.isNotBlank())
+            View.VISIBLE else View.GONE
     }
 
     internal fun result(message: String, speak: Boolean = true, saveToHistory: Boolean = false, speechLanguage: String? = null) = onMain {
@@ -192,8 +253,7 @@ class ToolActivity : Activity() {
         status(getString(org.guideagent.R.string.tool_result_ready))
         if (saveToHistory) runtime.assistant.reply(message)
         if (speak) {
-            if (speechLanguage == null) runtime.announceAssistant(message)
-            else runtime.announceAssistant(message, speechLanguage) { failure -> reportSpeechUnavailable(failure, message) }
+            runtime.announceAssistant(message, speechLanguage) { failure -> reportSpeechUnavailable(failure, message) }
         }
     }
 
@@ -201,6 +261,7 @@ class ToolActivity : Activity() {
         if (::resultView.isInitialized) {
             resultView.text = ""
             resultView.visibility = View.GONE
+            if (statusView.text == getString(org.guideagent.R.string.tool_result_ready)) status("")
         }
     }
 
@@ -208,8 +269,7 @@ class ToolActivity : Activity() {
 
     internal fun speak(text: String, language: String?) {
         if (text.isBlank()) return
-        val accepted = if (language == null) runtime.speakExplicit(text)
-            else runtime.speakExplicit(text, language) { failure -> reportSpeechUnavailable(failure) }
+        val accepted = runtime.speakExplicit(text, language) { failure -> reportSpeechUnavailable(failure) }
         if (!accepted) status("An active sensor alert has priority.")
     }
 
@@ -468,10 +528,19 @@ class ToolActivity : Activity() {
 
     internal fun listenTranscript(onResult: (String) -> Unit) {
         withPermission(Manifest.permission.RECORD_AUDIO) {
+            if (voice.active) {
+                stopListening()
+                status("Listening stopped. Tap again to start a new request.")
+                return@withPermission
+            }
             stopCamera()
+            runtime.cancelAssistantSpeech()
             voice.listen(runtime.profile.language, ::status) { outcome ->
                 when (outcome) {
-                    is VoiceOutcome.Transcript -> onResult(outcome.text)
+                    is VoiceOutcome.Transcript -> {
+                        status("Speech captured.")
+                        onResult(outcome.text)
+                    }
                     is VoiceOutcome.Failure -> status(outcome.message)
                 }
             }
@@ -480,7 +549,7 @@ class ToolActivity : Activity() {
 
     internal fun speakThenListen(prompt: String, onFailure: (String) -> Unit, onAnswer: (String) -> Unit) {
         stopSpokenInterview()
-        if (!resumed || !voice.isAvailable()) {
+        if (!resumed || !voice.isAvailable(runtime.profile.language)) {
             onFailure("An on-device speech recognizer is required. You can type your answers.")
             return
         }
@@ -539,6 +608,7 @@ class ToolActivity : Activity() {
             stopListening()
             stopCamera()
             previewView = preview
+            preview?.visibility = View.VISIBLE
             recentPreview = 0L
             val token = ++cameraToken
             camera = ToolCamera(this, front, maxSide, intervalMs, { bitmap, timestamp ->
@@ -570,6 +640,7 @@ class ToolActivity : Activity() {
         camera?.close()
         camera = null
         previewView?.setImageDrawable(null)
+        previewView?.visibility = View.GONE
         previewView = null
     }
 
@@ -612,9 +683,23 @@ class ToolActivity : Activity() {
             if (resumed) permissionAction?.let { action -> permissionAction = null; action() }
         } else {
             permissionAction = null
-            status(if (required == Manifest.permission.ACCESS_FINE_LOCATION)
-                "Precise location permission is required for GPS-assisted route progress. Manual planning remains available."
-                else "Permission was denied. You can enable it in Android settings.")
+            val name = when (required) {
+                Manifest.permission.ACCESS_FINE_LOCATION -> "Precise location"
+                Manifest.permission.RECORD_AUDIO -> "Microphone"
+                else -> "Camera"
+            }
+            val message = "$name access is required. Open Permissions in Android app settings, allow access and try the action again."
+            status(message)
+            if (required != null && !shouldShowRequestPermissionRationale(required) && !isFinishing) {
+                AlertDialog.Builder(this)
+                    .setTitle("$name access")
+                    .setMessage(message)
+                    .setPositiveButton("Open app settings") { _, _ ->
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
         }
     }
 

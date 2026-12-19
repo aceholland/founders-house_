@@ -21,10 +21,11 @@ internal class TactilePanel(
     private val onCue: (Haptic) -> Boolean,
     private val hasVibrator: Boolean
 ) {
-    val view = ui.card(ui.roseLight)
+    val view = ui.card()
     private val modes = listOf(Mode.GUIDE, Mode.SOUND, Mode.CONTROL)
     private var profile = Profile()
     private var selected = Mode.GUIDE
+    private var activeMode = Mode.IDLE
     private val selection = ui.label("", 20, ui.primary, true).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -32,6 +33,9 @@ internal class TactilePanel(
     private val start = actionButton("Start selected tool") {
         send(AssistantLanguage.prompt(profile, selected))
     }
+    private val stop = ui.button("Stop assistance", true) {
+        send(AssistantLanguage.prompt(profile, Mode.IDLE))
+    }.apply { gravity = Gravity.CENTER }
 
     init {
         view.addView(ui.label("Touch and vibration", 26, ui.primary, true))
@@ -56,9 +60,7 @@ internal class TactilePanel(
             addAction(actionButton("Repeat alert") { send("Repeat alert") })
         }
         view.addView(requestRow)
-        view.addView(ui.button("Stop assistance", true) {
-            send(AssistantLanguage.prompt(profile, Mode.IDLE))
-        }.apply { gravity = Gravity.CENTER })
+        view.addView(stop)
         view.addView(information)
         updateSelection()
     }
@@ -70,23 +72,33 @@ internal class TactilePanel(
         updateSelection()
     }
 
+    fun setActiveMode(mode: Mode) {
+        activeMode = mode
+        stop.visibility = if (mode == Mode.IDLE) View.GONE else View.VISIBLE
+        updateSelection()
+    }
+
     private fun updateInformation() {
-        information.setText(when {
-            !hasVibrator -> R.string.tactile_no_vibrator
-            !profile.vibration -> R.string.tactile_vibration_off
-            else -> R.string.tactile_priority
-        })
+        information.visibility = if (hasVibrator && profile.vibration) View.GONE else View.VISIBLE
+        if (information.visibility == View.VISIBLE) information.setText(
+            if (!hasVibrator) R.string.tactile_no_vibrator else R.string.tactile_vibration_off)
     }
 
     private fun updateSelection() {
         val title = ui.modeTitle(selected)
         val selectedText = context.getString(R.string.tactile_selected_tool, title)
         if (selection.text.toString() != selectedText) selection.text = selectedText
-        start.text = context.getString(R.string.tactile_start_tool, title)
-        start.contentDescription = context.getString(R.string.tactile_start_description, title)
+        if (activeMode == selected) {
+            start.text = "Check $title status"
+            start.contentDescription = start.text
+        } else {
+            start.text = context.getString(R.string.tactile_start_tool, title)
+            start.contentDescription = context.getString(R.string.tactile_start_description, title)
+        }
     }
 
     private fun showBlocked() {
+        information.visibility = View.VISIBLE
         information.setText(R.string.tactile_blocked)
     }
 

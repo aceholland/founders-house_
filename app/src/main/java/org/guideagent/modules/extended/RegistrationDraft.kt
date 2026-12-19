@@ -163,8 +163,7 @@ private fun spokenValue(field: RegistrationField, raw: String): String {
             .replace(Regex("\\s*([@.])\\s*"), "$1")
     }
     if (field != RegistrationField.PHONE) return text
-    val digits = mapOf("zero" to "0", "oh" to "0", "one" to "1", "two" to "2", "three" to "3",
-        "four" to "4", "five" to "5", "six" to "6", "seven" to "7", "eight" to "8", "nine" to "9", "plus" to "+")
-    val words = text.lowercase(java.util.Locale.ROOT).split(Regex("\\s+"))
-    return words.joinToString("") { word -> digits[word] ?: word }
+    return text.lowercase(java.util.Locale.ROOT).split(Regex("\\s+")).joinToString("") { word ->
+        if (word == "plus") "+" else spokenDigit(word) ?: word
+    }
 }

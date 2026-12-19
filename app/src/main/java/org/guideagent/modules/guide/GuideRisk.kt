@@ -12,6 +12,14 @@ data class Obstacle(val label: String, val direction: Direction, val metres: Flo
     fun approaching() = inPath && ttcSeconds != null && ttcSeconds.isFinite() && ttcSeconds in 0.01f..1.8f
 }
 
+/** Each column represents a different camera ray. A farther named object must not mask a near return. */
+internal fun supportedObstruction(x: Float, samples: List<Float>, obstacles: List<Obstacle>, stopRange: Float): Obstacle? {
+    if (samples.size < 2) return null
+    val distance = samples.sorted()[samples.size / 2]
+    if (distance > stopRange && obstacles.any { it.inPath && it.metres <= 1.3f }) return null
+    return Obstacle("possible obstruction", directionFromCenter(x), distance, true)
+}
+
 class GuideRisk {
     private var previousObstacle: Obstacle? = null
     private var previousBand: Float? = null

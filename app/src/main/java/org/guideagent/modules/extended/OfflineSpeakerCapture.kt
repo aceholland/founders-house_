@@ -64,7 +64,9 @@ internal class OfflineSpeakerCapture(context: Context) {
         var outcome: VoiceCaptureOutcome? = null
         try {
             if (!active(attempt)) return
-            if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            if (!VoiceModels.isSupported(appContext)) {
+                outcome = VoiceCaptureOutcome.Unavailable(VoiceModels.UNSUPPORTED_MESSAGE)
+            } else if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 outcome = VoiceCaptureOutcome.Unavailable("Microphone permission is required.")
             } else {
                 val (speechPath, speakerPath) = VoiceModels.paths(appContext) { active(attempt) }

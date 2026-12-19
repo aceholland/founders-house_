@@ -36,10 +36,10 @@ internal data class CorridorAssessment(
     val direction: Direction,
     val hazards: List<TerrainHazard>,
     val observedGround: Boolean,
-    val containsUnrangedDetection: Boolean = false
+    val containsBlockingDetection: Boolean = false
 ) {
     val hazard = hazards.minByOrNull { it.distance - if (it.kind == TerrainKind.DROP) 0.25f else 0f }
-    val hasClearanceEvidence get() = observedGround && hazards.isEmpty() && !containsUnrangedDetection
+    val hasClearanceEvidence get() = observedGround && hazards.isEmpty() && !containsBlockingDetection
 }
 
 internal data class GuideAssessment(
@@ -86,9 +86,10 @@ internal class GuideGeometry {
             it.height.isFinite() && it.forward in 0.15f..4f }
         val corridors = Direction.entries.map { direction ->
             val corridor = assessCorridor(valid, floorKnown, envelope, direction)
-            if (direction in unresolvedDirections) corridor.copy(containsUnrangedDetection = true) else corridor
+            if (direction in unresolvedDirections) corridor.copy(containsBlockingDetection = true) else corridor
         }
         val centre = corridors.first { it.direction == Direction.AHEAD }
+        val followsPrevious = previousObservationAt?.let { observedAtMillis - it in 1L..500L } == true
         val confirmedDrops = confirmDrops(corridors, observedAtMillis, envelope.speedMetresPerSecond)
         val confirmed = corridors.asSequence()
             .filter { it.direction == Direction.AHEAD || it.direction == intent }
@@ -104,7 +105,8 @@ internal class GuideGeometry {
             sides.size == 1 -> sides.single().direction
             else -> null
         }
-        if (alternative != null && alternative == lastAlternative) alternativeFrames++ else alternativeFrames = 1
+        alternativeFrames = if (followsPrevious && alternative != null && alternative == lastAlternative)
+            alternativeFrames + 1 else 1
         lastAlternative = alternative
         return GuideAssessment(corridors, event, alternative?.takeIf {
             alternativeFrames >= 3 && event?.priority != Priority.DANGER

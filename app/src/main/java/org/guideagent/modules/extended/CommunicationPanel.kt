@@ -2,7 +2,6 @@ package org.guideagent.modules.extended
 
 import android.Manifest
 import android.app.AlertDialog
-import android.graphics.Rect
 import android.text.InputFilter
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -47,6 +46,7 @@ private class CommunicationPanel(private val host: ToolActivity) {
     private var matched: String? = null
 
     private val preview = ImageView(host).apply {
+        visibility = View.GONE
         scaleType = ImageView.ScaleType.FIT_CENTER
         background = ui.surface(ui.neutral, ui.border)
         contentDescription = "Front camera preview during sign capture"
@@ -152,24 +152,29 @@ private class CommunicationPanel(private val host: ToolActivity) {
     }
 
     init {
+        ui.addBlock(view, ui.card().apply {
+            addView(ui.label("Two-way conversation", 23, ui.primary, true))
+            addView(listenButton)
+            addView(incoming)
+            addView(outgoing)
+            addView(speakTyped)
+        })
         ui.addBlock(view, ui.card(ui.blue, ui.divider).apply {
             addView(ui.label("Signs to text", 23, ui.primary, true))
-            addView(ui.label("Recognize a taught phrase or an available INCLUDE reference sign. Use one signer with the upper body and both hands in view. Camera capture begins after a short preparation prompt.", 18, ui.primary))
-            if (referenceTemplates.isNotEmpty()) {
-                addView(ui.label("INCLUDE reference recognition · ${referenceTemplates.size} labels, ${referenceTemplates.sumOf { it.examples.size }} recordings", 18, ui.primary, true))
-                addView(ui.label(referenceTemplates.joinToString(", ") {
-                    if (it.examples.size > 1) "${it.label} (${it.examples.size})" else it.label
-                }, 16, ui.secondary))
-                addView(ui.label("Reference matching uses isolated recorded signs. Regional variation and unclear captures may be declined. Capture personal examples to improve matching for your signer.", 16, ui.secondary))
-            } else if (references.isNotEmpty()) {
-                addView(ui.label("Reference videos are available. Teach personal examples to recognize a sign.", 16, ui.secondary))
-            }
+            addView(ui.label("Face the camera with both hands in view. Wait for the signing prompt.", 17, ui.primary))
             addView(preview, LinearLayout.LayoutParams(-1, ui.dp(260)))
             addView(cameraStatus)
             addView(cancelCamera)
             addView(recognizeButton)
             addView(matchLabel)
             addView(speakMatch)
+            if (referenceTemplates.isNotEmpty()) {
+                val labels = referenceTemplates.joinToString(", ") { it.label }
+                host.addOptions(this, "supported signs", ui.label(
+                    "INCLUDE reference signs\n$labels\nUse one sign at a time. You can also teach a personal phrase.", 17, ui.primary))
+            } else if (references.isNotEmpty()) {
+                addView(ui.label("Reference videos are available. Teach personal examples to recognize a sign.", 16, ui.secondary))
+            }
         })
         ui.addBlock(view, ui.card().apply {
             addView(ui.label("Teach a sign phrase", 23, ui.primary, true))
@@ -188,14 +193,6 @@ private class CommunicationPanel(private val host: ToolActivity) {
             addView(saveButton)
             ui.addBlock(this, ui.label("Recently taught phrases", 20, ui.primary, true))
             addView(learnedList)
-        })
-        ui.addBlock(view, ui.card().apply {
-            addView(ui.label("Two-way conversation", 23, ui.primary, true))
-            addView(ui.label("The other person can speak a short message for an on-device caption. This requires Android 12 or later and an available offline speech language.", 17, ui.secondary))
-            addView(listenButton)
-            addView(incoming)
-            addView(outgoing)
-            addView(speakTyped)
         })
         refreshLearned()
         showExamples()
@@ -252,7 +249,7 @@ private class CommunicationPanel(private val host: ToolActivity) {
                     }
                 }
             }
-            preview.requestRectangleOnScreen(Rect(0, 0, preview.width, preview.height), false)
+            host.bringIntoView(preview)
         }
     }
 

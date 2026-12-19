@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
@@ -43,7 +44,6 @@ internal class GuideUi(private val context: Context) {
     val warning = context.getColor(R.color.guide_warning)
     val dangerFill = context.getColor(R.color.guide_danger_fill)
     val danger = context.getColor(R.color.guide_danger)
-    val nav = context.getColor(R.color.guide_nav)
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
@@ -98,21 +98,26 @@ internal class GuideUi(private val context: Context) {
         setTextColor(accent)
         stateListAnimator = null
         elevation = 0f
-        background = ripple(this@GuideUi.background, radius = 12)
+        background = RippleDrawable(ColorStateList.valueOf(Color.argb(36, 32, 31, 27)),
+            null, surface(primary, radius = 12))
     }
 
     fun styleNavigation(button: Button, selected: Boolean, iconRes: Int) {
-        val textColor = if (selected) primary else panel
+        val textColor = if (selected) primary else secondary
         button.setTextColor(textColor)
-        button.background = ripple(if (selected) rose else nav, radius = 19, dark = !selected)
-        setButtonIcon(button, iconRes, textColor, 20)
+        button.background = ripple(if (selected) roseLight else panel, radius = 16)
+        val config = context.resources.configuration
+        if (config.screenWidthDp >= 400 && config.fontScale < 1.3f) setButtonIcon(button, iconRes, textColor, 18)
+        else button.setCompoundDrawablesRelative(null, null, null, null)
         button.isSelected = selected
     }
 
     fun navigationButton(title: String, iconRes: Int, selected: Boolean, action: () -> Unit) =
         button(title, false, action).apply {
-            minHeight = dp(52)
-            minimumHeight = dp(52)
+            stateListAnimator = null
+            elevation = 0f
+            minHeight = dp(48)
+            minimumHeight = dp(48)
             textSize = 16f
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(9), dp(10), dp(9))
@@ -131,6 +136,26 @@ internal class GuideUi(private val context: Context) {
         Mode.SOUND -> R.drawable.ic_sound_tool
         Mode.CONTROL -> R.drawable.ic_control_tool
         Mode.IDLE -> R.drawable.ic_assistant_tab
+    }
+
+    fun styleModeRow(button: Button, mode: Mode, selected: Boolean) {
+        button.isSelected = selected
+        if (Build.VERSION.SDK_INT >= 30) button.stateDescription = if (selected) "Active" else null
+        button.stateListAnimator = null
+        button.elevation = 0f
+        button.setTextColor(primary)
+        button.background = ripple(if (selected) roseLight else panel, radius = 14)
+        button.setPadding(dp(12), dp(9), dp(10), dp(9))
+        button.minimumHeight = dp(62)
+        button.minHeight = dp(62)
+        val symbol = requireNotNull(icon(modeIcon(mode), primary, 22))
+        val tile = LayerDrawable(arrayOf(surface(modeColor(mode), radius = 12), symbol)).apply {
+            val inset = dp(9)
+            setLayerInset(1, inset, inset, inset, inset)
+            setBounds(0, 0, dp(40), dp(40))
+        }
+        button.setCompoundDrawablesRelative(tile, null, icon(R.drawable.ic_chevron, secondary, 16), null)
+        button.compoundDrawablePadding = dp(12)
     }
 
     fun modeTitle(mode: Mode): String = when (mode) {

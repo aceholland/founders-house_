@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { asset } from '../core/models';
+import { countDownload } from '../core/cacheFile';
 import { isNative } from '../core/speech';
 import { Button, Card } from './kit';
 
@@ -52,9 +53,14 @@ export function OfflineCard() {
         if (!(await c.match(url))) {
           try {
             const r = await fetch(url);
-            if (!r.ok || (await r.clone().blob()).size !== f.bytes) throw new Error(f.url);
-            await c.put(url, r);
-          } catch { setMsg('Some files could not be downloaded. Check the connection and try again.'); }
+            const counted = countDownload(r, f.bytes, bytes => {
+              setProgress(Math.floor(1000 * (done + bytes) / info.total) / 1000);
+            });
+            await c.put(url, counted);
+          } catch {
+            setMsg('Download interrupted. Check your connection or storage, then tap Download to resume.');
+            break;
+          }
         }
         done += f.bytes;
         setProgress(done / info.total);
@@ -80,17 +86,18 @@ export function OfflineCard() {
     <Card>
       <h2 className="card-title">Offline use</h2>
       {!info ? (
-        <p className="muted small">Offline download is available in the installed (built) app. In development, models load from the dev server.</p>
+        <p className="muted small" role="status">Connect to load the offline file list. If it stays unavailable, refresh this page.</p>
       ) : ready ? (
         <p className="row-label">Ready for airplane mode · {mb(info.total)} saved on this device</p>
       ) : (
         <>
-          <p className="muted small">Download every model once ({mb(info.total)}) so all tools work without a connection. {cached > 0 && `${mb(cached)} already saved.`}</p>
+          <p className="muted small">Save models and media ({mb(info.total)}) for offline use. Keep this page open. {cached > 0 && `${mb(cached)} already saved.`}</p>
+          {progress !== null && <p className="small">{mb(progress * info.total)} of {mb(info.total)} · {progress >= 0.999 ? 'Checking files…' : 'Downloading'}</p>}
           {progress !== null && <div className="meter" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress * 100}%` }} /></div>}
           <Button kind="primary" icon="download" onClick={download} disabled={progress !== null}>{progress !== null ? `Downloading… ${Math.round(progress * 100)}%` : 'Download for offline use'}</Button>
         </>
       )}
-      {msg && <p className="error small">{msg}</p>}
+      {msg && <p className="error small" role="alert">{msg}</p>}
     </Card>
   );
 }

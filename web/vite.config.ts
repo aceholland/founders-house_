@@ -33,10 +33,12 @@ export default defineConfig(({ mode }) => ({
         navigateFallback: 'index.html',
         runtimeCaching: [
           {
-            urlPattern: ({ url }: { url: URL }) => /\/(models|wasm|tesseract|tessdata|signs|lesson|maps|ort|litert)\/|\.wasm$/.test(url.pathname),
+            urlPattern: ({ url }: { url: URL }) => url.origin === self.location.origin && /\/(models|wasm|tesseract|tessdata|signs|lesson|maps|ort|litert)\/|\.wasm$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
               cacheName: 'guide-assets-v2',
+              // These public model files are identical for script, CORS and fetch requests.
+              matchOptions: { ignoreVary: true },
               rangeRequests: true,
               cacheableResponse: { statuses: [0, 200] }
             }

@@ -21,10 +21,15 @@ class AgentRuntime private constructor(context: Context) {
     internal var voiceStatusListener: ((String) -> Unit)? = null
     private val speech = ElevenLabsSpeechOutput(voiceApi, { profile }) { updateVoiceStatus(it) }
     private val vibration = VibrationOutput(context) { profile }
+    private val spatial = SpatialToneOutput { profile }
     val text = TextOutput()
-    val feedback = FeedbackEngine(listOf(speech, vibration, text))
+    internal val braille = BrailleAlertOutput { profile }
+    val feedback = FeedbackEngine(listOf(speech, vibration, text, spatial, braille))
     private var assistantSequence = 0L
     private var verifiedModeRequest: Mode? = null
+    private var verifiedGuideRequest: String? = null
+    private var gestureRequest: String? = null
+    private var routeGuideRequested = false
 
     var controlActive = false
         private set
@@ -43,6 +48,8 @@ class AgentRuntime private constructor(context: Context) {
         profile = updated
         if (!updated.speech) speech.clear()
         if (!updated.vibration) vibration.clear()
+        if (!updated.spatialTones) spatial.clear()
+        braille.refreshProfile()
         profilePersisted = try {
             store.save(updated)
             true
@@ -52,10 +59,14 @@ class AgentRuntime private constructor(context: Context) {
         return profilePersisted
     }
 
-    fun announceAssistant(message: String) {
+    fun announceAssistant(message: String, language: String? = null, onUnavailable: ((String) -> Unit)? = null) {
         if (!profile.speech) return
-        feedback.announceIfQuiet(FeedbackEvent("assistant:${++assistantSequence}", Priority.INFO,
-            message, 0f, Haptic.NONE), speech)
+        if (feedback.current?.priority in setOf(Priority.WARNING, Priority.DANGER)) {
+            onUnavailable?.invoke("An active sensor alert has priority.")
+            return
+        }
+        val reply = FeedbackEvent("assistant:${++assistantSequence}", Priority.INFO, message, 0f, Haptic.NONE)
+        speech.announceAssistant(reply, language, onUnavailable)
     }
 
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
@@ -67,15 +78,19 @@ class AgentRuntime private constructor(context: Context) {
         voiceStatusListener?.invoke(message)
     }
 
-    fun speakExplicit(message: String): Boolean {
-        if (feedback.current != null) return false
+    fun speakExplicit(message: String, language: String? = null, onUnavailable: ((String) -> Unit)? = null): Boolean {
+        return speakPrompt(message, language, onUnavailable, null)
+    }
+
+    internal fun speakPrompt(message: String, language: String?, onUnavailable: ((String) -> Unit)?, onSpoken: (() -> Unit)?): Boolean {
+        if (feedback.current?.priority in setOf(Priority.WARNING, Priority.DANGER)) return false
         speech.speakExplicit(FeedbackEvent("assistant:${++assistantSequence}", Priority.INFO,
-            message, 0f, Haptic.NONE))
+            message, 0f, Haptic.NONE), language, onUnavailable, onSpoken)
         return true
     }
 
     fun touchPulse(milliseconds: Long): Boolean {
-        if (feedback.current != null) return false
+        if (feedback.current?.priority in setOf(Priority.WARNING, Priority.DANGER)) return false
         vibration.pulse(milliseconds)
         return true
     }
@@ -85,6 +100,13 @@ class AgentRuntime private constructor(context: Context) {
     }
 
     internal fun takeVerifiedMode(): Mode? = verifiedModeRequest.also { verifiedModeRequest = null }
+
+    internal fun queueVerifiedGuideRequest(request: String) { verifiedGuideRequest = request }
+    internal fun takeVerifiedGuideRequest(): String? = verifiedGuideRequest.also { verifiedGuideRequest = null }
+    internal fun queueGestureRequest(request: String) { gestureRequest = request }
+    internal fun takeGestureRequest(): String? = gestureRequest.also { gestureRequest = null }
+    internal fun queueRouteGuideRequest() { routeGuideRequested = true }
+    internal fun takeRouteGuideRequest(): Boolean = routeGuideRequested.also { routeGuideRequested = false }
 
     fun playTouchCue(cue: Haptic): Boolean {
         if (profile.assistantInput != AssistantInput.HAPTIC_FIRST) return false
@@ -98,6 +120,7 @@ class AgentRuntime private constructor(context: Context) {
         feedback.current?.let {
             if (profile.speech) speech.show(it, true)
             if (profile.vibration) vibration.show(it, true)
+            if (profile.spatialTones) spatial.show(it, true)
         }
     }
 

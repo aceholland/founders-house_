@@ -8,8 +8,10 @@ import java.util.Locale
 
 internal sealed interface VoiceWorkflowAction {
     data class OpenTool(val tool: AdditionalTool) : VoiceWorkflowAction
+    data class FillRegistration(val tool: AdditionalTool) : VoiceWorkflowAction
     data class StartMode(val mode: Mode) : VoiceWorkflowAction
     data class Navigate(val action: String) : VoiceWorkflowAction
+    data class GuideInstruction(val request: String) : VoiceWorkflowAction
     data object PreparePayment : VoiceWorkflowAction
 }
 
@@ -32,15 +34,45 @@ internal object VoiceWorkflowCommands {
         "plan route" to VoiceWorkflowAction.OpenTool(AdditionalTool.ROUTE),
         "open communication" to VoiceWorkflowAction.OpenTool(AdditionalTool.COMMUNICATE),
         "open signs" to VoiceWorkflowAction.OpenTool(AdditionalTool.SIGNS),
+        "open stories" to VoiceWorkflowAction.OpenTool(AdditionalTool.STORIES),
         "open braille" to VoiceWorkflowAction.OpenTool(AdditionalTool.BRAILLE),
         "open facial cues" to VoiceWorkflowAction.OpenTool(AdditionalTool.SOCIAL),
         "open sound training" to VoiceWorkflowAction.OpenTool(AdditionalTool.SOUND_TRAINER),
         "open trusted contact" to VoiceWorkflowAction.OpenTool(AdditionalTool.CONTACT),
+        "hospital registration" to VoiceWorkflowAction.OpenTool(AdditionalTool.HOSPITAL_REGISTRATION),
+        "client registration" to VoiceWorkflowAction.OpenTool(AdditionalTool.CLIENT_REGISTRATION),
+        "fill hospital form" to VoiceWorkflowAction.FillRegistration(AdditionalTool.HOSPITAL_REGISTRATION),
+        "fill client form" to VoiceWorkflowAction.FillRegistration(AdditionalTool.CLIENT_REGISTRATION),
         "start guide" to VoiceWorkflowAction.StartMode(Mode.GUIDE),
+        "describe guide path" to VoiceWorkflowAction.GuideInstruction("describe guide path"),
+        "check left path" to VoiceWorkflowAction.GuideInstruction("check left path"),
+        "check right path" to VoiceWorkflowAction.GuideInstruction("check right path"),
+        "check ahead path" to VoiceWorkflowAction.GuideInstruction("check ahead path"),
+        "find chair" to VoiceWorkflowAction.GuideInstruction("find chair"),
+        "find person" to VoiceWorkflowAction.GuideInstruction("find person"),
+        "find bench" to VoiceWorkflowAction.GuideInstruction("find bench"),
+        "find traffic light" to VoiceWorkflowAction.GuideInstruction("find traffic light"),
+        "find doorway" to VoiceWorkflowAction.GuideInstruction("find doorway"),
+        "find curb" to VoiceWorkflowAction.GuideInstruction("find curb"),
+        "find ramp" to VoiceWorkflowAction.GuideInstruction("find ramp"),
+        "find stairs" to VoiceWorkflowAction.GuideInstruction("find stairs"),
+        "repeat guide alert" to VoiceWorkflowAction.GuideInstruction("repeat alert"),
         "start sound" to VoiceWorkflowAction.StartMode(Mode.SOUND),
         "start control" to VoiceWorkflowAction.StartMode(Mode.CONTROL),
         "open settings" to VoiceWorkflowAction.Navigate("settings"),
         "open accessibility settings" to VoiceWorkflowAction.Navigate("accessibility settings"),
+        "open display settings" to VoiceWorkflowAction.Navigate("display settings"),
+        "open sound settings" to VoiceWorkflowAction.Navigate("sound settings"),
+        "open calculator" to VoiceWorkflowAction.Navigate("calculator"),
+        "open calendar" to VoiceWorkflowAction.Navigate("calendar"),
+        "open alarms" to VoiceWorkflowAction.Navigate("alarms"),
+        "open timers" to VoiceWorkflowAction.Navigate("timers"),
+        "prepare five minute timer" to VoiceWorkflowAction.Navigate("timer five"),
+        "prepare ten minute timer" to VoiceWorkflowAction.Navigate("timer ten"),
+        "read settings screen" to VoiceWorkflowAction.Navigate("read settings"),
+        "read display settings" to VoiceWorkflowAction.Navigate("read display"),
+        "read accessibility settings" to VoiceWorkflowAction.Navigate("read accessibility"),
+        "read alarm controls" to VoiceWorkflowAction.Navigate("read alarms"),
         "open phone" to VoiceWorkflowAction.Navigate("phone"),
         "open messages" to VoiceWorkflowAction.Navigate("messages"),
         "prepare help call" to VoiceWorkflowAction.Navigate("trusted call"),
@@ -48,10 +80,14 @@ internal object VoiceWorkflowCommands {
         "go home" to VoiceWorkflowAction.Navigate("home"),
         "go back" to VoiceWorkflowAction.Navigate("back"),
         "scroll down" to VoiceWorkflowAction.Navigate("scroll down"),
+        "scroll up" to VoiceWorkflowAction.Navigate("scroll up"),
         "prepare payment" to VoiceWorkflowAction.PreparePayment
     )
 
     val approvedCommands: List<String> get() = commands.keys.toList()
+    fun registrationCommand(tool: AdditionalTool): String? =
+        commands.entries.firstOrNull { it.value == VoiceWorkflowAction.FillRegistration(tool) }?.key
+    val guideCommands: List<String> get() = commands.filterValues { it is VoiceWorkflowAction.GuideInstruction }.keys.toList()
 
     // This vocabulary is fixed across all challenges. It never favors the currently issued phrase.
     val recognitionGrammar: List<String> get() =

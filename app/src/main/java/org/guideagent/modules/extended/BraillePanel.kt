@@ -3,10 +3,15 @@ package org.guideagent.modules.extended
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import org.guideagent.assistant.MessageRole
+import org.guideagent.core.BrailleAlert
+import org.guideagent.core.Priority
 import org.guideagent.ui.ToolActivity
 
 internal fun buildBraillePanel(host: ToolActivity): LinearLayout = BraillePanel(host).view
@@ -14,9 +19,18 @@ internal fun buildBraillePanel(host: ToolActivity): LinearLayout = BraillePanel(
 private class BraillePanel(private val host: ToolActivity) {
     private val ui = host.ui
     val view = ui.column()
+    private val languageChoice = Spinner(host).apply {
+        id = View.generateViewId()
+        minimumHeight = ui.dp(52)
+        adapter = ArrayAdapter(host, android.R.layout.simple_spinner_item,
+            listOf("English (UEB)", "हिन्दी (Bharati 2.1)")).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        setSelection(if (host.runtime.profile.language.startsWith("hi", ignoreCase = true)) 1 else 0)
+    }
     private val textInput = EditText(host).apply {
         id = View.generateViewId()
-        hint = "Type or paste English text"
+        hint = "Type or paste English or Hindi text"
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         setTextColor(ui.primary)
         setHintTextColor(ui.secondary)
@@ -29,6 +43,19 @@ private class BraillePanel(private val host: ToolActivity) {
     }
     private val translationStatus = ui.label("No text loaded.", 18, ui.secondary).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val alertStatus = ui.label("No sensor alert has been received.", 16, ui.secondary).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val currentAlert = ui.button("Read current sensor alert", true) {
+        val alert = host.runtime.braille.currentAlert()
+        if (alert == null) host.status("There is no active sensor alert.")
+        else loadAlert(alert, "Current sensor alert")
+    }
+    private val lastAlert = ui.button("Read most recent sensor alert", false) {
+        val alert = host.runtime.braille.mostRecentAlert()
+        if (alert == null) host.status("No recent sensor alert is available.")
+        else loadAlert(alert, "Most recent sensor alert")
     }
     private val position = ui.label("Cell 0 of 0", 22, ui.primary, heading = true).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -52,25 +79,51 @@ private class BraillePanel(private val host: ToolActivity) {
     }
     private var translation = BrailleTranslation(emptyList())
     private var index = 0
+    private var textLoaded = false
+    private val alertListener: (BrailleAlert?) -> Unit = { alert ->
+        updateAlertAvailability()
+        // Preserve the reader position once the user has chosen a text or alert.
+        if (!textLoaded && host.runtime.profile.brailleAlerts) {
+            if (alert != null) loadAlert(alert, "Current sensor alert")
+            else host.runtime.braille.mostRecentAlert()?.let { loadAlert(it, "Most recent sensor alert") }
+        }
+    }
+    private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (focused) registerAlertListener() else unregisterAlertListener()
+    }
 
     init {
         view.addView(ui.label("Six-dot reader", 24, ui.primary, heading = true))
-        view.addView(ui.label("Read plain English one uncontracted Braille cell at a time. The six touch areas follow the usual two-column Braille layout. Tap or activate each dot deliberately. A raised dot gives a short vibration.", 16, ui.secondary))
+        view.addView(ui.label("Read one uncontracted English or Hindi Braille cell at a time. Tap or activate each dot deliberately. A raised dot gives a short vibration.", 16, ui.secondary))
         if (!host.runtime.hasVibrator()) {
             view.addView(ui.label("This device reports no vibrator. Use the displayed cells or your screen reader.", 16, ui.warning))
         } else if (!host.runtime.profile.vibration) {
             view.addView(ui.label("Vibration is turned off in your Guide Agent profile.", 16, ui.warning))
         }
 
+        val alertCard = ui.card()
+        alertCard.addView(ui.label("Sensor alerts", 18, ui.primary, heading = true))
+        alertCard.addView(alertStatus)
+        alertCard.addView(currentAlert)
+        alertCard.addView(lastAlert)
+        alertCard.addView(ui.label("After a sensor mode pauses, its most recent alert remains available during this app session.", 16, ui.secondary))
+        ui.addBlock(view, alertCard)
+
         val inputCard = ui.card()
+        inputCard.addView(ui.label("Braille code", 18, ui.primary, heading = true).apply { labelFor = languageChoice.id })
+        inputCard.addView(languageChoice)
         inputCard.addView(ui.label("Text to read", 18, ui.primary, heading = true).apply { labelFor = textInput.id })
         inputCard.addView(textInput)
-        inputCard.addView(ui.button("Load typed text", true) { load(textInput.text.toString()) })
+        inputCard.addView(ui.button("Load typed text", true) {
+            load(textInput.text.toString(), selectedLanguage(), "Typed text")
+        })
         inputCard.addView(ui.button("Use latest assistant reply", false) {
             val message = host.runtime.assistant.recentMessages().lastOrNull { it.role == MessageRole.ASSISTANT }
             if (message == null) host.status("No recent assistant reply is available.") else {
+                val language = if (BrailleReader.hasDevanagari(message.text)) "hi-IN" else "en-IN"
+                selectLanguage(language)
                 textInput.setText(message.text)
-                load(message.text)
+                load(message.text, language, "Latest assistant reply")
             }
         })
         inputCard.addView(translationStatus)
@@ -95,12 +148,62 @@ private class BraillePanel(private val host: ToolActivity) {
         reader.addView(statusButton)
         reader.addView(ui.label("Feel cell status gives a short pulse for a symbol, a medium pulse for a space, or a long pulse for an unsupported character. Unsupported characters occupy their own position and never activate a dot.", 16, ui.secondary))
         ui.addBlock(view, reader)
-        view.addView(ui.label("Supports letters, numbers, spaces and common punctuation. Accented letters, other writing systems, contractions and specialized notation may need a full translation tool. This touchscreen vibration prototype needs a user who can locate its touch areas and has a working device vibrator.", 16, ui.secondary))
+        view.addView(ui.label("Supports basic English UEB and Hindi Bharati 2.1 letters, common conjuncts, numbers and punctuation. Other scripts, contractions and specialized notation may need a full translation tool. This touchscreen vibration reader needs a user who can locate its six touch areas and has a working device vibrator.", 16, ui.secondary))
+        updateAlertAvailability()
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+                registerAlertListener()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+                unregisterAlertListener()
+            }
+        })
+        host.addCleanup(::unregisterAlertListener)
         render()
     }
 
-    private fun load(text: String) {
-        translation = BrailleReader.translate(text)
+    private fun registerAlertListener() {
+        if (host.runtime.braille.listener !== alertListener) host.runtime.braille.listener = alertListener
+        else updateAlertAvailability()
+    }
+
+    private fun unregisterAlertListener() {
+        if (host.runtime.braille.listener === alertListener) host.runtime.braille.listener = null
+    }
+
+    private fun updateAlertAvailability() {
+        val current = host.runtime.braille.currentAlert()
+        val last = host.runtime.braille.mostRecentAlert()
+        currentAlert.isEnabled = current != null
+        lastAlert.isEnabled = last != null
+        alertStatus.text = when {
+            current != null -> "Current ${current.event.priority.name.lowercase()} alert available."
+            last != null -> "Most recent ${last.event.priority.name.lowercase()} alert available."
+            else -> "No sensor alert has been received."
+        }
+    }
+
+    private fun selectedLanguage(): String = if (languageChoice.selectedItemPosition == 1) "hi-IN" else "en-IN"
+
+    private fun selectLanguage(language: String) {
+        languageChoice.setSelection(if (language.startsWith("hi", ignoreCase = true)) 1 else 0)
+    }
+
+    private fun loadAlert(alert: BrailleAlert, source: String) {
+        selectLanguage(alert.language)
+        textInput.setText(alert.message)
+        showTranslation(alert.translation, source)
+    }
+
+    private fun load(text: String, language: String, source: String) =
+        showTranslation(BrailleReader.translate(text, language), source)
+
+    private fun showTranslation(translated: BrailleTranslation, source: String) {
+        translation = translated
+        textLoaded = true
         index = 0
         val count = translation.cells.size
         val unsupported = translation.unsupportedCount
@@ -109,7 +212,7 @@ private class BraillePanel(private val host: ToolActivity) {
             unsupported == 0 -> "$count Braille cells loaded."
             else -> "$count positions loaded, including $unsupported unsupported character${if (unsupported == 1) "" else "s"}."
         }
-        translationStatus.text = description
+        translationStatus.text = "$source. $description"
         host.status(description)
         render()
     }
@@ -138,6 +241,8 @@ private class BraillePanel(private val host: ToolActivity) {
 
     private fun pulse(milliseconds: Long) {
         when {
+            host.runtime.feedback.current?.priority in setOf(Priority.WARNING, Priority.DANGER) ->
+                host.status("An active sensor alert has priority. Try tactile reading after it clears.")
             !host.runtime.hasVibrator() -> host.status("This device reports no vibrator.")
             !host.runtime.profile.vibration -> host.status("Vibration is turned off in your Guide Agent profile.")
             else -> host.pulse(milliseconds)

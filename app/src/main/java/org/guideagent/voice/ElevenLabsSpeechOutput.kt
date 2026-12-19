@@ -26,29 +26,67 @@ internal class ElevenLabsSpeechOutput(
     @Volatile private var generation = 0
     private var activeCall: Call? = null
     private var activeTrack: AudioTrack? = null
-    private var pendingKey: String? = null
+    private data class Request(
+        val key: String,
+        val onUnavailable: ((String) -> Unit)?,
+        val onSpoken: (() -> Unit)?
+    )
+
+    private var pending: Request? = null
 
     override fun show(event: FeedbackEvent, interrupt: Boolean) {
-        enqueue(event, explicit = false)
+        enqueue(event, profile().language)
+    }
+
+    fun announceAssistant(event: FeedbackEvent, language: String?, onUnavailable: ((String) -> Unit)?) {
+        enqueue(event, language, onUnavailable)
     }
 
     /** User-requested reading, communication and prompts remain available with automatic speech off. */
-    fun speakExplicit(event: FeedbackEvent) {
-        enqueue(event, explicit = true)
+    fun speakExplicit(
+        event: FeedbackEvent,
+        language: String?,
+        onUnavailable: ((String) -> Unit)?,
+        onSpoken: (() -> Unit)?
+    ) {
+        enqueue(event, language, onUnavailable, onSpoken, explicit = true)
     }
 
-    private fun enqueue(event: FeedbackEvent, explicit: Boolean) {
+    private fun enqueue(
+        event: FeedbackEvent,
+        language: String?,
+        onUnavailable: ((String) -> Unit)? = null,
+        onSpoken: (() -> Unit)? = null,
+        explicit: Boolean = false
+    ) {
         clear()
         val settings = profile()
         if (!settings.speech && !explicit) return
-        pendingKey = event.key
+        pending = Request(event.key, onUnavailable, onSpoken)
         val token = generation
-        val text = localizeAlert(event, settings.language)
-        // Tool results and assistant replies can include text in another language.
-        val language = settings.language.takeUnless { explicit || event.key.startsWith("assistant:") }
+        val text = localizeAlert(event, language ?: settings.language)
         worker.execute {
-            for (chunk in speechChunks(text)) {
-                if (!speak(token, chunk, language)) break
+            val chunks = speechChunks(text)
+            if (chunks.isEmpty()) {
+                finish(token, "There is no text to speak.")
+                return@execute
+            }
+            for (chunk in chunks) {
+                if (!speak(token, chunk, language)) return@execute
+            }
+            finish(token, null)
+        }
+    }
+
+    private fun finish(token: Int, error: String?) {
+        main.post {
+            if (token != generation) return@post
+            val request = pending ?: return@post
+            pending = null
+            if (error == null) request.onSpoken?.invoke()
+            else {
+                status(error)
+                request.onUnavailable?.invoke(error)
             }
         }
     }
@@ -64,7 +102,7 @@ internal class ElevenLabsSpeechOutput(
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
-                    report(token, ElevenLabsApi.errorMessage(response.code))
+                    finish(token, ElevenLabsApi.errorMessage(response.code))
                     return false
                 }
                 val body = response.body ?: throw IOException("Missing audio")
@@ -110,16 +148,19 @@ internal class ElevenLabsSpeechOutput(
                     carry = total % 2
                     if (carry != 0) buffer[0] = buffer[aligned]
                 }
-                if (written == 0L && token == generation) throw IOException("Empty audio")
+                if (token != generation) return false
+                if (written == 0L || carry != 0) throw IOException("Incomplete audio")
                 // Streaming writes can return before the final buffered PCM has been played.
                 val deadline = SystemClock.elapsedRealtime() + 2000
                 while (token == generation &&
-                    output.playbackHeadPosition.toLong().and(0xffffffffL) < written / 2 &&
-                    SystemClock.elapsedRealtime() < deadline) Thread.sleep(15)
+                    output.playbackHeadPosition.toLong().and(0xffffffffL) < written / 2) {
+                    if (SystemClock.elapsedRealtime() >= deadline) throw IOException("Playback timed out")
+                    Thread.sleep(15)
+                }
             }
             return token == generation
         } catch (_: Exception) {
-            report(token, ElevenLabsApi.errorMessage(null))
+            finish(token, ElevenLabsApi.errorMessage(null))
             return false
         } finally {
             synchronized(lock) {
@@ -134,7 +175,8 @@ internal class ElevenLabsSpeechOutput(
     }
 
     override fun clear() {
-        pendingKey = null
+        val interrupted = pending
+        pending = null
         synchronized(lock) {
             generation++
             activeCall?.cancel()
@@ -143,10 +185,13 @@ internal class ElevenLabsSpeechOutput(
                 runCatching { it.flush() }
             }
         }
+        if (interrupted?.onSpoken != null) {
+            main.post { interrupted.onUnavailable?.invoke("The spoken prompt was interrupted.") }
+        }
     }
 
     fun cancelAssistantSpeech() {
-        if (pendingKey?.startsWith("assistant:") == true) clear()
+        if (pending?.key?.startsWith("assistant:") == true) clear()
     }
 
     private fun report(token: Int, message: String) {

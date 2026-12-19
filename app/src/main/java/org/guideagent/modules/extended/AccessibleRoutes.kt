@@ -16,6 +16,8 @@ internal enum class RouteProfile(
     SUPPORT_CANE("Support cane", 0.12, 0.10, true, true, 4.0),
     WALKER("Walker", 0.05, 0.05, false, false, 7.0);
 
+    val wheelchair: Boolean get() = this == MANUAL_WHEELCHAIR || this == POWER_WHEELCHAIR
+
     // These are editable planning presets, independent of any device's rated limits.
     fun preferences() = RoutePreferences(this, uphill, downhill, allowSteps, allowRaisedCurbs, false)
 }
@@ -26,11 +28,13 @@ internal data class RoutePreferences(
     val maxDownhill: Double,
     val allowSteps: Boolean,
     val allowRaisedCurbs: Boolean,
-    val allowUnknown: Boolean
+    val allowUnknown: Boolean,
+    val minimumWidthMeters: Double? = null
 ) {
     init {
         require(maxUphill.isFinite() && maxUphill in 0.0..1.0)
         require(maxDownhill.isFinite() && maxDownhill in 0.0..1.0)
+        require(minimumWidthMeters == null || minimumWidthMeters.isFinite() && minimumWidthMeters in 0.1..10.0)
     }
 }
 
@@ -40,12 +44,18 @@ internal enum class RouteCurb {
     val raised: Boolean get() = this == ROLLED || this == RAISED
 }
 
+internal enum class RouteWheelchairAccess { UNKNOWN, YES, LIMITED, NO }
+
 internal data class RouteNode(
     val id: String,
     val name: String? = null,
     val curb: RouteCurb = RouteCurb.NONE,
-    val location: String? = null
+    val location: String? = null,
+    val coordinate: RouteCoordinate? = null,
+    val widthMeters: Double? = null,
+    val wheelchairAccess: RouteWheelchairAccess = RouteWheelchairAccess.UNKNOWN
 ) {
+    init { require(widthMeters == null || widthMeters.isFinite() && widthMeters > 0) }
     val title: String get() = name ?: id
     val choice: String get() = when {
         name != null -> "$name ($id)"
@@ -70,12 +80,16 @@ internal data class RouteEdge(
     val kind: RouteKind = RouteKind.SIDEWALK,
     val name: String? = null,
     val surface: String? = null,
-    val direction: RouteDirection = RouteDirection.BOTH
+    val direction: RouteDirection = RouteDirection.BOTH,
+    val geometry: List<RouteCoordinate> = emptyList(),
+    val widthMeters: Double? = null,
+    val wheelchairAccess: RouteWheelchairAccess = RouteWheelchairAccess.UNKNOWN
 ) {
     init {
         require(id.isNotBlank() && from.isNotBlank() && to.isNotBlank())
         require(lengthMeters.isFinite() && lengthMeters > 0)
         require(incline == null || incline.isFinite())
+        require(widthMeters == null || widthMeters.isFinite() && widthMeters > 0)
     }
 
     val title: String get() = name ?: kind.title
@@ -114,6 +128,9 @@ internal class RouteGraph(
         val value = query.trim()
         return edgesById[value] ?: edges.singleOrNull { edgeChoice(it).equals(value, ignoreCase = true) }
     }
+
+    fun mappedWidth(edge: RouteEdge): Double? = listOfNotNull(edge.widthMeters,
+        nodes.getValue(edge.from).widthMeters, nodes.getValue(edge.to).widthMeters).minOrNull()
 }
 
 internal enum class RouteReportKind(val title: String) {
@@ -121,15 +138,39 @@ internal enum class RouteReportKind(val title: String) {
     STEPS("Steps or stairs"),
     RAISED_CURB("Raised curb or missing ramp"),
     ROUGH_SURFACE("Rough surface"),
-    STEEP_SLOPE("Steep slope, grade unmeasured")
+    STEEP_SLOPE("Steep slope, grade unmeasured"),
+    NARROW_PATH("Narrow path or restricted clearance"),
+    BUMP("Bump or uneven transition"),
+    LEVEL_CHANGE("Kerb or abrupt level change"),
+    OVERHEAD("Overhead obstruction"),
+    OBSTRUCTION("Obstruction on the path")
 }
+
+internal enum class RouteEvidenceSource { CAMERA, GUIDE, CHAIR_MOTION }
+
+internal fun List<RouteReport>.guideReport(edgeId: String, now: Long): RouteReport? =
+    filter { it.edgeId == edgeId && it.activeAt(now) }.minWithOrNull(
+        compareBy<RouteReport> { when (it.kind) {
+            RouteReportKind.BLOCKED -> 0
+            RouteReportKind.STEPS, RouteReportKind.RAISED_CURB, RouteReportKind.LEVEL_CHANGE -> 1
+            RouteReportKind.STEEP_SLOPE, RouteReportKind.NARROW_PATH, RouteReportKind.OVERHEAD, RouteReportKind.OBSTRUCTION -> 2
+            RouteReportKind.ROUGH_SURFACE, RouteReportKind.BUMP -> 3
+        } }.thenByDescending { it.confirmedAt })
+
+/** Derived observations only. Camera pixels and device locations never form part of this record. */
+internal data class RouteReportEvidence(
+    val source: RouteEvidenceSource,
+    val capturedAtMillis: Long,
+    val summary: String
+)
 
 internal data class RouteReport(
     val edgeId: String,
     val kind: RouteReportKind,
     val note: String,
     val confirmedAt: Long,
-    val expiresAt: Long
+    val expiresAt: Long,
+    val evidence: RouteReportEvidence? = null
 ) {
     init { require(expiresAt > confirmedAt) }
 
@@ -142,8 +183,12 @@ internal data class RouteStep(
     val to: String,
     val incline: Double?,
     val warnings: List<String>,
-    val cost: Double
-)
+    val cost: Double,
+    val mappedWidthMeters: Double? = null
+) {
+    val orientedGeometry: List<RouteCoordinate> get() =
+        if (from == edge.from) edge.geometry else edge.geometry.asReversed()
+}
 
 internal data class RoutePlan(val steps: List<RouteStep>, val cost: Double) {
     val distanceMeters: Double get() = steps.sumOf { it.edge.lengthMeters }
@@ -167,7 +212,6 @@ internal object AccessibleRoutes {
         if (start == destination) return RoutePlan(emptyList(), 0.0)
 
         val local = reports.filter { it.activeAt(now) }.groupBy { it.edgeId }
-            .mapValues { (_, entries) -> entries.maxBy { it.confirmedAt } }
         val crossingNeighbors = mutableMapOf<String, MutableSet<String>>()
         val adjacentPaths = mutableSetOf<String>()
         for (edge in graph.edges) {
@@ -192,12 +236,12 @@ internal object AccessibleRoutes {
                 (edge.kind == RouteKind.CROSSING && ((from.curb == RouteCurb.NONE && from.id !in crossingJunctions) ||
                     (to.curb == RouteCurb.NONE && to.id !in crossingJunctions)))
             if (edge.direction != RouteDirection.REVERSE) {
-                evaluate(edge, from, to, edge.incline, unknownCurb, preferences, local[edge.id])?.let { step ->
+                evaluate(edge, from, to, edge.incline, unknownCurb, preferences, local[edge.id].orEmpty())?.let { step ->
                     adjacency.getOrPut(from.id) { mutableListOf() }.add(step)
                 }
             }
             if (edge.direction != RouteDirection.FORWARD) {
-                evaluate(edge, to, from, edge.incline?.unaryMinus(), unknownCurb, preferences, local[edge.id])?.let { step ->
+                evaluate(edge, to, from, edge.incline?.unaryMinus(), unknownCurb, preferences, local[edge.id].orEmpty())?.let { step ->
                     adjacency.getOrPut(to.id) { mutableListOf() }.add(step)
                 }
             }
@@ -238,37 +282,54 @@ internal object AccessibleRoutes {
         incline: Double?,
         unknownCurb: Boolean,
         preferences: RoutePreferences,
-        report: RouteReport?
+        reports: List<RouteReport>
     ): RouteStep? {
-        if (report?.kind == RouteReportKind.BLOCKED) return null
-        val hasSteps = edge.kind == RouteKind.STEPS || report?.kind == RouteReportKind.STEPS
+        val kinds = reports.map { it.kind }.toSet()
+        if (RouteReportKind.BLOCKED in kinds) return null
+        val wheelchairDenied = edge.wheelchairAccess == RouteWheelchairAccess.NO ||
+            from.wheelchairAccess == RouteWheelchairAccess.NO || to.wheelchairAccess == RouteWheelchairAccess.NO
+        if (preferences.profile.wheelchair && wheelchairDenied) return null
+        val hasSteps = edge.kind == RouteKind.STEPS || RouteReportKind.STEPS in kinds
         if (hasSteps && !preferences.allowSteps) return null
-        val raisedCurb = from.curb.raised || to.curb.raised || report?.kind == RouteReportKind.RAISED_CURB
+        val raisedCurb = from.curb.raised || to.curb.raised || RouteReportKind.RAISED_CURB in kinds || RouteReportKind.LEVEL_CHANGE in kinds
         if (raisedCurb && !preferences.allowRaisedCurbs) return null
         if (incline != null && (incline > preferences.maxUphill || -incline > preferences.maxDownhill)) return null
 
-        val unknownSlope = incline == null || report?.kind == RouteReportKind.STEEP_SLOPE
-        if ((unknownSlope || unknownCurb) && !preferences.allowUnknown) return null
+        val mappedWidth = listOfNotNull(edge.widthMeters, from.widthMeters, to.widthMeters).minOrNull()
+        val narrowReport = RouteReportKind.NARROW_PATH in kinds
+        val requiredWidth = preferences.minimumWidthMeters
+        if (requiredWidth != null && mappedWidth != null && mappedWidth < requiredWidth) return null
+        val unknownWidth = requiredWidth != null && (edge.widthMeters == null || narrowReport)
+        val unknownSlope = incline == null || RouteReportKind.STEEP_SLOPE in kinds
+        if ((unknownSlope || unknownCurb || unknownWidth) && !preferences.allowUnknown) return null
 
         val rough = edge.surface in roughSurfaces ||
-            report?.kind == RouteReportKind.ROUGH_SURFACE
+            RouteReportKind.ROUGH_SURFACE in kinds || RouteReportKind.BUMP in kinds
+        val limitedWheelchair = edge.wheelchairAccess == RouteWheelchairAccess.LIMITED ||
+            from.wheelchairAccess == RouteWheelchairAccess.LIMITED || to.wheelchairAccess == RouteWheelchairAccess.LIMITED
         val warnings = buildList {
             if (hasSteps) add("Steps")
             if (raisedCurb) add("Raised or rolled curb")
             if (unknownSlope) add("Slope unmeasured or disputed")
             if (unknownCurb) add("Curb or ramp details unknown")
+            if (unknownWidth) add("Clear path width unknown or disputed")
+            if (narrowReport) add("Restricted clearance reported")
+            if (limitedWheelchair) add("Map indicates limited wheelchair access")
             if (rough) add("Rough surface")
             if (edge.kind == RouteKind.SHARED_ROAD) add("Shared vehicle road")
-            report?.let { add("Local report: ${it.kind.title}${if (it.note.isBlank()) "" else " (${it.note})"}") }
+            reports.forEach { add("Local report: ${it.kind.title}${if (it.note.isBlank()) "" else " (${it.note})"}") }
         }
         var cost = edge.lengthMeters * (1 + abs(incline ?: 0.0) * preferences.profile.gradePenalty)
         if (hasSteps) cost += 25
         if (raisedCurb) cost += 20
         if (unknownSlope) cost += edge.lengthMeters
         if (unknownCurb) cost += 30
+        if (unknownWidth || narrowReport) cost += edge.lengthMeters
+        if (limitedWheelchair && preferences.profile.wheelchair) cost += edge.lengthMeters * 0.5
         if (rough) cost += edge.lengthMeters * 0.75
+        if (RouteReportKind.OBSTRUCTION in kinds || RouteReportKind.OVERHEAD in kinds) cost += edge.lengthMeters
         if (edge.kind == RouteKind.SHARED_ROAD) cost += edge.lengthMeters * 2
-        return RouteStep(edge, from.id, to.id, incline, warnings, cost)
+        return RouteStep(edge, from.id, to.id, incline, warnings, cost, mappedWidth)
     }
 }
 
@@ -287,14 +348,14 @@ internal fun syntheticRouteGraph(): RouteGraph = RouteGraph(
         RouteNode("museum", "Museum", RouteCurb.FLUSH)
     ),
     edges = listOf(
-        RouteEdge("stairs", "library", "steps-plaza", 27.0, 0.10, RouteKind.STEPS, "Stair shortcut"),
-        RouteEdge("plaza", "steps-plaza", "museum", 30.0, 0.02),
-        RouteEdge("steep-path", "library", "hill", 45.0, 0.14),
-        RouteEdge("hill-return", "hill", "museum", 46.0, -0.07),
-        RouteEdge("curb-path", "library", "raised-curb", 40.0, 0.02),
-        RouteEdge("raised-crossing", "raised-curb", "museum", 40.0, 0.01, RouteKind.CROSSING),
-        RouteEdge("garden-path", "library", "garden", 80.0, 0.02),
-        RouteEdge("ramp-approach", "garden", "ramp", 35.0, 0.03, RouteKind.FOOTWAY),
-        RouteEdge("ramp-crossing", "ramp", "museum", 45.0, -0.015, RouteKind.CROSSING)
+        RouteEdge("stairs", "library", "steps-plaza", 27.0, 0.10, RouteKind.STEPS, "Stair shortcut", widthMeters = 0.9),
+        RouteEdge("plaza", "steps-plaza", "museum", 30.0, 0.02, widthMeters = 1.0),
+        RouteEdge("steep-path", "library", "hill", 45.0, 0.14, widthMeters = 0.8),
+        RouteEdge("hill-return", "hill", "museum", 46.0, -0.07, widthMeters = 1.1),
+        RouteEdge("curb-path", "library", "raised-curb", 40.0, 0.02, widthMeters = 1.0),
+        RouteEdge("raised-crossing", "raised-curb", "museum", 40.0, 0.01, RouteKind.CROSSING, widthMeters = 1.1),
+        RouteEdge("garden-path", "library", "garden", 80.0, 0.02, widthMeters = 1.5),
+        RouteEdge("ramp-approach", "garden", "ramp", 35.0, 0.03, RouteKind.FOOTWAY, widthMeters = 1.2),
+        RouteEdge("ramp-crossing", "ramp", "museum", 45.0, -0.015, RouteKind.CROSSING, widthMeters = 1.2)
     )
 )

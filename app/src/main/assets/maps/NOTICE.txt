@@ -1,0 +1,12 @@
+Cubbon Park area pedestrian map, Bengaluru, India
+
+Map data © OpenStreetMap contributors. This derived database is available under the Open Data Commons Open Database License 1.0.
+Attribution: https://www.openstreetmap.org/copyright
+Licence: https://opendatacommons.org/licenses/odbl/1-0/
+Editable public source: https://www.openstreetmap.org/#map=17/12.9760/77.5927
+Source extract: https://api.openstreetmap.org/api/0.6/map?bbox=77.5900,12.9735,77.5955,12.9785
+Source XML SHA-256: 47ce5d09a6c70b9d082fd36a951625b2024b18640f9b41b3d7922ad9abd6e771
+Packaged file: maps/cubbon_park.osm
+Packaged XML SHA-256: e9de550bb3e96b1017d4ec5c70890b4b27128d3ba0a3d3895d5c43913f986343
+
+Filtered to 110 pedestrian ways and 580 referenced nodes with routing and accessibility tags. Contributor names, changeset metadata and unrelated features were removed. Source ways may extend beyond the query boundary. The practice map contains incomplete accessibility information.

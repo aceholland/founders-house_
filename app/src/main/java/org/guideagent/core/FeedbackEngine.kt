@@ -3,7 +3,7 @@ package org.guideagent.core
 enum class Priority { INFO, WARNING, DANGER }
 
 enum class Haptic {
-    NONE, DISTANT, NEAR, VERY_NEAR, STOP, SIREN, HORN, ALARM, DOORBELL, KNOCK, ACTION,
+    NONE, DISTANT, NEAR, VERY_NEAR, STOP, SIREN, HORN, ALARM, DOORBELL, KNOCK, SHOUT, ACTION,
     TOUCH_GUIDE, TOUCH_SOUND, TOUCH_CONTROL, TOUCH_PAUSED, TOUCH_ATTENTION;
 
     fun timings(): LongArray = when (this) {
@@ -17,6 +17,7 @@ enum class Haptic {
         ALARM -> longArrayOf(0, 300, 100, 300, 100, 300)
         DOORBELL -> longArrayOf(0, 250, 180, 100)
         KNOCK -> longArrayOf(0, 70, 100, 70, 100, 70)
+        SHOUT -> longArrayOf(0, 180, 100, 180, 100, 420)
         ACTION -> longArrayOf(0, 70)
         // Menu cues start with two very short pulses and a pause, unlike sensor alert signatures.
         TOUCH_GUIDE -> longArrayOf(0, 50, 50, 50, 250, 140)
@@ -41,7 +42,8 @@ data class FeedbackEvent(
     val priority: Priority,
     val message: String,
     val risk: Float,
-    val haptic: Haptic
+    val haptic: Haptic,
+    val spatialPan: Float? = null
 )
 
 interface FeedbackOutput {
@@ -89,7 +91,8 @@ class FeedbackEngine(private val outputs: List<FeedbackOutput>) {
             return
         }
         if (previous?.key == highest.key && previous.priority == highest.priority &&
-            previous.message == highest.message && previous.haptic == highest.haptic) return
+            previous.message == highest.message && previous.haptic == highest.haptic &&
+            previous.spatialPan == highest.spatialPan) return
         val interrupt = highest.priority == Priority.DANGER || previous != null
         outputs.forEach { it.show(highest, interrupt) }
     }

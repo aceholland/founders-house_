@@ -16,11 +16,15 @@ internal object VoiceModels {
     private val speakerFiles = listOf("final.ext.raw", "mfcc.conf", "mean.vec", "transform.mat")
 
     @Synchronized fun paths(context: Context, active: () -> Boolean): Pair<File, File> {
+        val speech = speechPath(context, active)
+        val speaker = unpack(context, speech.parentFile!!, SPEAKER_MODEL, speakerFiles, active)
+        return speech to speaker
+    }
+
+    @Synchronized fun speechPath(context: Context, active: () -> Boolean): File {
         val directory = File(context.noBackupFilesDir, "offline_voice_models")
         check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare voice models" }
-        val speech = unpack(context, directory, SPEECH_MODEL, speechFiles, active)
-        val speaker = unpack(context, directory, SPEAKER_MODEL, speakerFiles, active)
-        return speech to speaker
+        return unpack(context, directory, SPEECH_MODEL, speechFiles, active)
     }
 
     private fun unpack(context: Context, directory: File, name: String, required: List<String>,

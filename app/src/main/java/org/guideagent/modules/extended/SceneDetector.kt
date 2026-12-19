@@ -18,6 +18,7 @@ import org.guideagent.modules.guide.directionFromCenter
 
 internal fun detectCameraScene(context: Context, bitmap: Bitmap): SceneSnapshot {
     val capturedAt = System.currentTimeMillis()
+    val width = bitmap.width
     val detector = ObjectDetector.createFromOptions(context,
         ObjectDetector.ObjectDetectorOptions.builder()
             .setBaseOptions(BaseOptions.builder()
@@ -32,7 +33,7 @@ internal fun detectCameraScene(context: Context, bitmap: Bitmap): SceneSnapshot 
         val objects = detections.mapNotNull { detection ->
             val label = detection.categories().firstOrNull()?.categoryName()?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            val center = detection.boundingBox().centerX() / bitmap.width
+            val center = detection.boundingBox().centerX() / width
             if (!center.isFinite()) return@mapNotNull null
             SceneObservation(label, directionFromCenter(center))
         }

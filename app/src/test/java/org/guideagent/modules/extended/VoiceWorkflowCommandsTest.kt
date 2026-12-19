@@ -47,6 +47,18 @@ class VoiceWorkflowCommandsTest {
         assertFalse(VoiceWorkflowCommands.transcriptsAgree(local, cloud + " Next."))
     }
 
+    @Test fun registrationCommandsIdentifyTheChosenFormAndRequireTheWholeChallenge() {
+        val hospital = AdditionalTool.HOSPITAL_REGISTRATION
+        val client = AdditionalTool.CLIENT_REGISTRATION
+        for (tool in listOf(hospital, client)) {
+            val command = requireNotNull(VoiceWorkflowCommands.registrationCommand(tool))
+            assertEquals(VoiceWorkflowAction.FillRegistration(tool),
+                VoiceWorkflowCommands.parseRequest(challenge, challenge.phrase + " " + command)?.action)
+            assertNull(VoiceWorkflowCommands.parseRequest(challenge, command))
+        }
+        assertNotEquals(VoiceWorkflowCommands.registrationCommand(hospital), VoiceWorkflowCommands.registrationCommand(client))
+    }
+
     @Test fun challengeExpiresWithMonotonicTime() {
         assertFalse(challenge.isFresh(999))
         assertTrue(challenge.isFresh(1000 + 89_999))

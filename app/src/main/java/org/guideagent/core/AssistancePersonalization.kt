@@ -23,6 +23,7 @@ object AssistancePersonalization {
             speech = !hearing,
             vibration = true,
             largeText = !deafblind,
+            brailleAlerts = deafblind,
             assistantInput = when {
                 deafblind -> AssistantInput.HAPTIC_FIRST
                 hearing -> AssistantInput.TEXT_FIRST
@@ -33,7 +34,10 @@ object AssistancePersonalization {
 
     fun recommendedModes(profile: Profile): List<Mode> {
         if (profile.assistanceNeeds.isEmpty()) return listOf(Mode.GUIDE, Mode.SOUND, Mode.CONTROL)
-        return AssistanceNeed.entries.filter { it in profile.assistanceNeeds }.map { it.mode }
+        val modes = AssistanceNeed.entries.filter { it in profile.assistanceNeeds }.map { it.mode }
+        return if (AssistanceNeed.MOBILITY in profile.assistanceNeeds && profile.guideAid != GuideAid.ON_FOOT)
+            (listOf(Mode.GUIDE) + modes).distinct()
+        else modes
     }
 
     fun preferredMode(profile: Profile): Mode? = profile.assistanceNeeds.singleOrNull()?.mode

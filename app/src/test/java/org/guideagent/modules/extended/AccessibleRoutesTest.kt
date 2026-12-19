@@ -90,6 +90,27 @@ class AccessibleRoutesTest {
         assertEquals(edge, graph.findEdge(graph.edgeChoice(edge)))
     }
 
+    @Test fun optionalWidthAndWheelchairRestrictionsUseMappedAndReportedAttributes() {
+        val narrow = graph(RouteEdge("narrow", "a", "b", 20.0, 0.0, widthMeters = 0.75))
+        assertNull(AccessibleRoutes.find(narrow, "a", "b", manual.copy(minimumWidthMeters = 0.9)))
+        val denied = graph(RouteEdge("denied", "a", "b", 20.0, 0.0, wheelchairAccess = RouteWheelchairAccess.NO))
+        assertNull(AccessibleRoutes.find(denied, "a", "b", manual))
+        assertNotNull(AccessibleRoutes.find(denied, "a", "b", RouteProfile.SUPPORT_CANE.preferences()))
+        val unknown = graph(RouteEdge("unknown", "a", "b", 20.0, 0.0))
+        val width = manual.copy(minimumWidthMeters = 0.9)
+        assertNull(AccessibleRoutes.find(unknown, "a", "b", width))
+        assertTrue(AccessibleRoutes.find(unknown, "a", "b", width.copy(allowUnknown = true))!!.warnings
+            .contains("Clear path width unknown or disputed"))
+    }
+
+    @Test fun localNarrowPathReportDisputesPreviouslyMappedWidth() {
+        val graph = graph(RouteEdge("edge", "a", "b", 10.0, 0.0, widthMeters = 1.5))
+        val preference = manual.copy(minimumWidthMeters = 0.9)
+        val report = RouteReport("edge", RouteReportKind.NARROW_PATH, "Temporary barrier", 100, 200)
+        assertNull(AccessibleRoutes.find(graph, "a", "b", preference, listOf(report), 199))
+        assertNotNull(AccessibleRoutes.find(graph, "a", "b", preference, listOf(report), 200))
+    }
+
     @Test fun graphStreamAcceptsExactlyItsSizeLimit() {
         val bounded = ByteArray(MAX_ROUTE_FILE_BYTES)
         assertEquals(bounded.size, readRouteDocument(ByteArrayInputStream(bounded)).size)

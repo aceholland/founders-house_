@@ -15,12 +15,14 @@ enum class SoundType(
         "Ambulance (siren)", "Fire engine, fire truck (siren)"), 0.76f, Haptic.SIREN, Priority.DANGER),
     HORN("Vehicle horn nearby", setOf("Vehicle horn, car horn, honking",
         "Air horn, truck horn", "Train horn"), 0.75f, Haptic.HORN, Priority.DANGER),
+    SHOUT("Possible shouting nearby", setOf("Shout", "Bellow", "Yell", "Screaming"),
+        0.78f, Haptic.SHOUT, Priority.WARNING),
     ALARM("Alarm sounding", setOf("Alarm", "Alarm clock", "Smoke detector, smoke alarm",
         "Fire alarm", "Car alarm"), 0.52f, Haptic.ALARM, Priority.WARNING),
     DOORBELL("Doorbell", setOf("Doorbell", "Ding-dong"), 0.45f, Haptic.DOORBELL, Priority.INFO),
     KNOCK("Knock at the door", setOf("Knock"), 0.40f, Haptic.KNOCK, Priority.INFO);
 
-    val roadSound: Boolean get() = this == SIREN || this == HORN
+    val roadSound: Boolean get() = this == SIREN || this == HORN || this == SHOUT
 }
 
 /** Temporal confirmation and expiry for overlapping YAMNet windows. */
@@ -36,7 +38,8 @@ class SoundAlerts {
             val score = type.labels.maxOf { scores[it] ?: 0f }
             val adjustment = (0.5f - sensitivity.coerceIn(0f, 1f)) * if (type.roadSound) 0.12f else 0.30f
             val threshold = type.threshold + adjustment
-            val accepted = score >= threshold && (!type.roadSound || score - wind >= 0.22f)
+            val confounder = if (type == SoundType.SHOUT) maxOf(wind, scores["Hubbub, speech noise, speech babble"] ?: 0f) else wind
+            val accepted = score >= threshold && (!type.roadSound || score - confounder >= 0.22f)
             if (accepted) {
                 state.consecutive++
                 if (!type.roadSound || state.consecutive >= 2 || score >= 0.94f) {

@@ -3,6 +3,7 @@ package org.guideagent.assistant
 import org.guideagent.core.Mode
 import org.guideagent.core.AdditionalTool
 import org.guideagent.core.Profile
+import org.guideagent.modules.guide.Direction
 import java.util.Locale
 
 enum class FeedbackChannel { SPEECH, VIBRATION, LARGE_TEXT }
@@ -10,6 +11,11 @@ enum class FeedbackChannel { SPEECH, VIBRATION, LARGE_TEXT }
 sealed interface AssistantCommand {
     data class UseTool(val mode: Mode) : AssistantCommand
     data class OpenAdditional(val tool: AdditionalTool) : AssistantCommand
+    data class GuideHeading(val direction: Direction) : AssistantCommand
+    data class GuideTarget(val label: String) : AssistantCommand
+    data object GuideExplain : AssistantCommand
+    data object ClearGuideGoal : AssistantCommand
+    data object VerifyGuideVoice : AssistantCommand
     data object StartPreferred : AssistantCommand
     data object Stop : AssistantCommand
     data object Status : AssistantCommand
@@ -43,12 +49,12 @@ object AssistantCommands {
         Mode.GUIDE to setOf("guide", "obstacle", "obstacles", "distance", "vision", "walk", "walking",
             "ahead", "in front", "collision", "drop off"),
         Mode.SOUND to setOf("sound", "sounds", "siren", "sirens", "horn", "horns", "doorbell",
-            "doorbells", "alarm", "alarms", "knock", "knocks", "hearing", "noise", "noises"),
+            "doorbells", "alarm", "alarms", "knock", "knocks", "hearing", "noise", "noises", "shout", "shouts", "shouting"),
         Mode.CONTROL to setOf("control", "hands free", "head pointer", "head gesture", "head gestures",
             "face gesture", "facial gestures", "face", "smile", "mobility")
     )
     private val toolNames = mapOf(
-        Mode.GUIDE to setOf("guide", "guide mode", "obstacle detection", "vision assistance", "गाइड मोड",
+        Mode.GUIDE to setOf("guide", "guide mode", "guide dog", "guide dog mode", "obstacle detection", "vision assistance", "गाइड मोड",
             "सामने क्या है", "रास्ता बताओ", "बाधाएं बताओ"),
         Mode.SOUND to setOf("sound", "sound mode", "sound alerts", "hearing assistance", "साउंड मोड",
             "आवाज सुनो", "आवाज़ सुनो", "हॉर्न सुनो", "सायरन सुनो"),
@@ -84,8 +90,8 @@ object AssistantCommands {
         }
         if (text in setOf("stop live captions", "stop transcription", "stop live transcription",
                 "turn off live captions", "लाइव कैप्शन बंद करो")) return AssistantCommand.StopCaptions
-        if (Regex("^(?:stop|pause|cancel|end)(?: (?:the |my |all )?(?:everything|assistance|monitoring|mode|guide(?: mode)?|sound(?: mode)?|control(?: mode)?|listening(?: for sounds)?|detecting obstacles|camera|microphone))?$").matches(text) ||
-            text in setOf("turn off all modes", "turn off guide mode", "turn off sound mode", "turn off control mode", "turn off the camera", "turn off the microphone",
+        if (Regex("^(?:stop|pause|cancel|end)(?: (?:the |my |all )?(?:everything|assistance|monitoring|mode|guide(?: dog)?(?: mode)?|sound(?: mode)?|control(?: mode)?|listening(?: for sounds)?|detecting obstacles|camera|microphone))?$").matches(text) ||
+            text in setOf("turn off all modes", "turn off guide mode", "turn off guide dog", "turn off guide dog mode", "turn off sound mode", "turn off control mode", "turn off the camera", "turn off the microphone",
                 "रुको", "रुकिए", "बंद करो", "बंद करें", "सहायता बंद करो")) return AssistantCommand.Stop
 
         if (text in setOf("help", "help me", "hello", "hi", "what can you do", "how can you help me",
@@ -125,8 +131,10 @@ object AssistantCommands {
                     AdditionalTool.COMMUNICATE
                 text in setOf("sign playback", "show signs", "show sign language avatar", "speech to sign",
                     "caption to sign") -> AdditionalTool.SIGNS
+                text in setOf("story", "stories", "tell me a story", "read a story", "sign stories", "story for children",
+                    "hearing accessible stories", "kahanii", "कहानी सुनाओ") -> AdditionalTool.STORIES
                 text in setOf("describe scene", "describe the scene", "remember this scene", "remember surroundings",
-                    "scene memory", "आस पास बताओ") || text.startsWith("where did i leave ") ||
+                    "scene memory", "ask about the scene", "आस पास बताओ") || text.startsWith("where did i leave ") ||
                     text.startsWith("where did i last see ") -> AdditionalTool.SCENE
                 text in setOf("social cues", "facial cues", "describe expressions", "face expressions") ->
                     AdditionalTool.SOCIAL
@@ -135,13 +143,41 @@ object AssistantCommands {
                 text in setOf("accessible route", "accessible places", "wheelchair route", "plan an accessible route",
                     "plan route", "navigation", "find accessible places") -> AdditionalTool.ROUTE
                 text in setOf("braille", "read braille", "read in braille", "braille reader") -> AdditionalTool.BRAILLE
-                text in setOf("kiosk help", "read kiosk", "payment assistance", "prepare payment", "read kiosk screen") ->
+                text in setOf("hospital registration", "register at a hospital", "register at the hospital", "hospital check in",
+                    "hospital checkin", "check me in at the hospital", "fill hospital form", "fill out a hospital form",
+                    "register a patient", "hospital form", "अस्पताल में पंजीकरण") -> AdditionalTool.HOSPITAL_REGISTRATION
+                text in setOf("client registration", "register a client", "register a new client", "register client",
+                    "client onboarding", "fill client form", "fill out a client form", "ग्राहक पंजीकरण") -> AdditionalTool.CLIENT_REGISTRATION
+                text in setOf("kiosk help", "read kiosk", "payment assistance", "prepare payment", "make a payment",
+                    "pay a bill", "help me pay", "kiosk check in", "kiosk registration", "read kiosk screen") ->
                     AdditionalTool.KIOSK
                 text in setOf("trusted contact", "human help", "contact a trusted person", "call for help", "मदद के लिए संपर्क") ->
                     AdditionalTool.CONTACT
                 else -> null
             }
         if (additional != null) return AssistantCommand.OpenAdditional(additional)
+
+        if (text in setOf("describe guide path", "what path can i take", "what are my path options",
+                "where can i go", "why did you stop", "is the path clear", "रास्ता समझाओ"))
+            return AssistantCommand.GuideExplain
+        if (text in setOf("clear guide goal", "cancel guide goal", "stop looking for the target"))
+            return AssistantCommand.ClearGuideGoal
+        if (text in setOf("verify guide voice", "verified guide request", "verify guide command"))
+            return AssistantCommand.VerifyGuideVoice
+        val heading = Regex("^(?:guide (?:me )?|check (?:the )?|look )?(left|right|ahead|straight)(?: path| corridor)?$")
+            .matchEntire(text)?.groupValues?.get(1)
+        if (heading != null) return AssistantCommand.GuideHeading(when (heading) {
+            "left" -> Direction.LEFT
+            "right" -> Direction.RIGHT
+            else -> Direction.AHEAD
+        })
+        val target = Regex("^(?:find|locate|look for) (?:a |an |the )?(.+)$").matchEntire(text)?.groupValues?.get(1)
+        if (target in setOf("chair", "bench", "person", "bicycle", "bus", "car", "motorcycle", "dog",
+                "bottle", "traffic light", "stop sign", "suitcase", "backpack", "handbag", "dining table",
+                "couch", "bed", "toilet", "sink", "refrigerator", "umbrella", "door", "doorway",
+                "opening", "stairs", "curb", "ramp")) {
+            return AssistantCommand.GuideTarget(target!!)
+        }
 
         val channel = Regex("^(turn on|turn off|enable|disable|mute|unmute) (?:the )?(.+)$").matchEntire(text)
         if (channel != null) {

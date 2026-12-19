@@ -8,9 +8,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import com.google.mediapipe.tasks.components.containers.Embedding
-import com.google.mediapipe.tasks.core.BaseOptions
-import com.google.mediapipe.tasks.text.textembedder.TextEmbedder
 import org.guideagent.core.Mode
 import java.util.concurrent.Executors
 
@@ -21,8 +18,7 @@ class SemanticModeMatcher(context: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private var generation = 0
     private var closed = false
-    private var embedder: TextEmbedder? = null // worker-owned
-    private var examples: Map<Mode, List<Embedding>>? = null
+    private var examples: Map<Mode, List<FloatArray>>? = null // worker-owned
 
     fun suggest(request: String, result: (Mode?) -> Unit) {
         if (closed) return
@@ -41,31 +37,21 @@ class SemanticModeMatcher(context: Context) {
         closed = true
         generation++
         worker.execute {
-            runCatching { embedder?.close() }
-            embedder = null
             examples = null
         }
         worker.shutdown()
     }
 
-    private fun match(request: String): Mode? {
-        val encoder = embedder ?: TextEmbedder.createFromOptions(appContext,
-            TextEmbedder.TextEmbedderOptions.builder()
-                .setBaseOptions(BaseOptions.builder()
-                    .setModelAssetPath("universal_sentence_encoder.tflite").build())
-                .build()).also { embedder = it }
+    private fun match(request: String): Mode? = LocalTextModel.open(appContext).use { encoder ->
         val referenceEmbeddings = examples ?: prototypes.mapValues { (_, phrases) ->
-            phrases.map { encode(encoder, it) }
+            phrases.map(encoder::encode)
         }.also { examples = it }
-        val query = encode(encoder, request.take(240))
+        val query = encoder.encode(request.take(240))
         val scores = referenceEmbeddings.mapValues { (_, references) ->
-            references.maxOf { TextEmbedder.cosineSimilarity(query, it) }
+            references.maxOf { textVectorCosine(query, it) }
         }
-        return chooseSuggestedMode(scores)
+        chooseSuggestedMode(scores)
     }
-
-    private fun encode(encoder: TextEmbedder, text: String): Embedding =
-        encoder.embed(text).embeddingResult().embeddings().first()
 
     companion object {
         private val prototypes = mapOf(

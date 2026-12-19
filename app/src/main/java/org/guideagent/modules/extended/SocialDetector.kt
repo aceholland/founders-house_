@@ -11,6 +11,7 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
+import org.guideagent.modules.guide.directionFromCenter
 
 internal fun detectSocialCues(context: Context, bitmap: Bitmap): SocialCueReading {
     val detector = FaceLandmarker.createFromOptions(context,
@@ -26,11 +27,14 @@ internal fun detectSocialCues(context: Context, bitmap: Bitmap): SocialCueReadin
         val result = try { detector.detect(mpImage) }
         finally { mpImage.close() }
         val count = result.faceLandmarks().size
+        val positions = result.faceLandmarks().mapNotNull { face ->
+            face.getOrNull(1)?.x()?.takeIf { it.isFinite() && it in 0f..1f }?.let(::directionFromCenter)
+        }
         val scores = if (count == 1) {
             result.faceBlendshapes().orElse(emptyList()).firstOrNull().orEmpty()
                 .associate { it.categoryName() to it.score() }
         } else emptyMap()
-        return readSocialCues(count, scores)
+        return readSocialCues(count, scores, positions)
     } finally {
         detector.close()
     }

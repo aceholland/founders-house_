@@ -7,6 +7,7 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
     val static = mapOf(
         "SIREN" to "पास में सायरन",
         "HORN" to "पास में गाड़ी का हॉर्न",
+        "SHOUT" to "पास में संभवतः कोई चिल्ला रहा है",
         "ALARM" to "अलार्म बज रहा है",
         "DOORBELL" to "दरवाज़े की घंटी",
         "KNOCK" to "दरवाज़े पर दस्तक",
@@ -17,11 +18,27 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
         "guide-error" to "गाइड बंद हो गया है। अपनी छड़ी का उपयोग करें।"
     )
     static[event.key]?.let { return it }
+    if (event.key.startsWith("closing-")) {
+        val side = direction[event.key.substringAfter('-').lowercase()] ?: "सामने"
+        return "रुकिए, $side बाधा की दूरी घट रही है"
+    }
     if (event.key == "collision") {
         val side = direction.entries.firstOrNull { event.message.endsWith(it.key) }?.value ?: "सामने"
         return "रुकिए, $side बाधा"
     }
-    if (event.key.startsWith("obstacle-")) {
+    if (event.key.startsWith("terrain-")) {
+        val parts = event.key.split('-')
+        val terrain = when (parts.getOrNull(1)) {
+            "DROP" -> "संभावित गड्ढा"
+            "RISE" -> "संभावित सीढ़ी या ऊँची सतह"
+            "OVERHEAD" -> "ऊपर बाधा"
+            "STEEP" -> "संभावित तेज़ ढलान"
+            else -> "बाधा"
+        }
+        val side = direction[parts.getOrNull(2)?.lowercase()] ?: "सामने"
+        return if (event.priority == Priority.DANGER) "रुकिए, $side $terrain" else "$side $terrain, रास्ता जाँचिए"
+    }
+    if (event.key.startsWith("obstacle-") || event.key.startsWith("relative-")) {
         val parts = event.message.split(", ")
         if (parts.size == 3) {
             val label = when (parts[0].lowercase()) {
@@ -37,8 +54,12 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
                 "pole" -> "खंभा"
                 else -> "बाधा"
             }
-            val metres = parts[2].substringBefore(' ')
-            return "$label, ${direction[parts[1]] ?: "सामने"}, $metres मीटर"
+            val estimated = event.key.endsWith("-estimated")
+            if (event.key.startsWith("relative-")) {
+                return "$label, ${direction[parts[1]] ?: "सामने"}, दूरी पता नहीं चल रही। रास्ता जाँचिए।"
+            }
+            val metres = parts[2].removePrefix("estimated ").substringBefore(' ')
+            return "$label, ${direction[parts[1]] ?: "सामने"}, ${if (estimated) "अनुमानित " else ""}$metres मीटर"
         }
     }
     return event.message

@@ -17,7 +17,15 @@ internal data class BrailleTranslation(val cells: List<BrailleCell>) {
     val unsupportedCount: Int = cells.count { it.kind == BrailleCellKind.UNSUPPORTED }
 }
 
-/** Uncontracted six-dot English for plain text. Uses basic UEB letters, numerals and punctuation. */
+internal fun brailleMask(dots: String): Int = dots.fold(0) { result, dot -> result or (1 shl (dot - '1')) }
+
+internal fun unsupportedBrailleCell(point: Int): BrailleCell {
+    val unicode = "U+${point.toString(16).uppercase().padStart(4, '0')}"
+    return BrailleCell(0, "Unsupported character $unicode (${String(Character.toChars(point))})",
+        BrailleCellKind.UNSUPPORTED)
+}
+
+/** Basic uncontracted UEB and Bharati Hindi forward translation. */
 internal object BrailleReader {
     private val alphabet = listOf(
         "1", "12", "14", "145", "15", "124", "1245", "125", "24", "245",
@@ -76,7 +84,12 @@ internal object BrailleReader {
     private val neutralDouble = symbol("Nondirectional double quotation mark", "6", "2356")
     private val numberBoundary = "([{-–—\$£€+−=“‘\"".map { it.code }.toSet()
 
-    fun translate(text: String): BrailleTranslation {
+    fun translate(text: String, language: String = "en"): BrailleTranslation =
+        if (language.startsWith("hi", ignoreCase = true)) HindiBraille.translate(text) else translateEnglish(text)
+
+    fun hasDevanagari(text: String): Boolean = text.any { it.code in 0x0900..0x097F }
+
+    internal fun translateEnglish(text: String): BrailleTranslation {
         val points = text.codePoints().toArray()
         val cells = mutableListOf<BrailleCell>()
         var numeric = false
@@ -169,16 +182,14 @@ internal object BrailleReader {
                 }
                 else -> {
                     numeric = false
-                    val unicode = "U+${point.toString(16).uppercase().padStart(4, '0')}"
-                    cells.add(BrailleCell(0, "Unsupported character $unicode (${String(Character.toChars(point))})",
-                        BrailleCellKind.UNSUPPORTED))
+                    cells.add(unsupportedBrailleCell(point))
                 }
             }
         }
         return BrailleTranslation(cells)
     }
 
-    private fun mask(dots: String): Int = dots.fold(0) { result, dot -> result or (1 shl (dot - '1')) }
+    private fun mask(dots: String): Int = brailleMask(dots)
     private fun isUpper(point: Int) = point in 'A'.code..'Z'.code
     private fun isLower(point: Int) = point in 'a'.code..'z'.code
     private fun isDigit(point: Int) = point in '0'.code..'9'.code

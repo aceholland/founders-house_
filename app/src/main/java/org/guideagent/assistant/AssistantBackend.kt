@@ -6,7 +6,7 @@ import java.util.concurrent.Executors
 
 internal const val RECENT_MESSAGE_LIMIT = 32
 
-internal enum class RequestSource { TEXT, VOICE, SUGGESTION, TACTILE }
+internal enum class RequestSource { TEXT, VOICE, SUGGESTION, TACTILE, GESTURE }
 internal enum class MessageRole { USER, ASSISTANT }
 
 internal data class AssistantMessage(

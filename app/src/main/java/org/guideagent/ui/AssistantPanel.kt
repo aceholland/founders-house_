@@ -23,6 +23,7 @@ import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AssistanceNeed
 import org.guideagent.core.AssistantInput
 import org.guideagent.core.Haptic
+import org.guideagent.core.GuideAid
 import org.guideagent.core.Profile
 
 /** Bounded conversation view backed by the local assistant and its accessible composer. */
@@ -90,6 +91,7 @@ internal class AssistantPanel(
     }
     private var lastNeeds: Set<AssistanceNeed>? = null
     private var lastLanguage: String? = null
+    private var lastGuideAid: GuideAid? = null
     private var lastInput: AssistantInput? = null
     private var activeAction: Button? = null
     private var listening = false
@@ -138,9 +140,10 @@ internal class AssistantPanel(
             (lastInput != AssistantInput.HAPTIC_FIRST || profile.assistanceNeeds != lastNeeds)
         tactile.view.visibility = if (hapticFirst) View.VISIBLE else View.GONE
         tactile.updateProfile(profile, resetSelection)
-        if (profile.assistanceNeeds != lastNeeds || profile.language != lastLanguage) {
+        if (profile.assistanceNeeds != lastNeeds || profile.language != lastLanguage || profile.guideAid != lastGuideAid) {
             lastNeeds = profile.assistanceNeeds.toSet()
             lastLanguage = profile.language
+            lastGuideAid = profile.guideAid
             summary.text = AssistancePersonalization.summary(profile)
             recommendationsHeading.text = if (profile.assistanceNeeds.isEmpty()) "Explore your tools" else "Recommended for your needs"
             recommendations.removeAllViews()

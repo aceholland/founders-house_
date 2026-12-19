@@ -1,5 +1,7 @@
 # Guide Agent
 
+> **New: web app.** The whole assistant also runs as an offline-first web app (PWA) and a packaged Android app built from it: see [`web/`](web/README.md). Run `cd web && npm install && npm run dev`.
+
 Guide Agent is a personalized Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
 
 Typed requests, touch controls, camera analysis, environmental sound alerts, vibration and Braille work offline. ElevenLabs provides spoken feedback, voice input and live transcription when the phone has internet access and a configured voice backend.

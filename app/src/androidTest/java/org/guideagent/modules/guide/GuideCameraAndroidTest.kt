@@ -34,9 +34,9 @@ class GuideCameraAndroidTest {
             ActivityScenario.launch(MainActivity::class.java).use { screen ->
                 screen.onActivity { home ->
                     home.button("I understand — continue")?.performClick()
-                    home.button("Use all tools with current settings")?.performClick()
+                    home.button("Save my preferences")?.performClick()
+                    requireNotNull(home.button("Check obstacles ahead")).performClick()
                     requireNotNull(home.button("Modes & settings")).performClick()
-                    requireNotNull(home.button("Guide. Obstacles and distance")).performClick()
                 }
 
                 // These labels are published only after the detector has processed a camera image.

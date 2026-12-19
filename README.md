@@ -1,12 +1,26 @@
 # Guide Agent
 
-Guide Agent 0.8.1 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
+Guide Agent 0.8.2 is a personalized offline Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
 
 The [checkpoint tracker](docs/checkpoints.md) maps each item in the supplied build document to its implementation, measurements and remaining field work. Follow the [airplane-mode demo](docs/demo_script.md) to reproduce the shared route and classroom examples.
 
 ## Install on an Android phone
 
-Open the [Guide Agent install page](https://aceholland.github.io/founders-house_/) on your phone and tap **Download for Android**. Open the downloaded file, tap **Install**, then **Open**. If Android asks, allow installation from the app opening the download. The installed assistant works in airplane mode. [Release downloads](https://github.com/aceholland/founders-house_/releases/tag/v0.8.1)
+Open the [Guide Agent install page](https://aceholland.github.io/founders-house_/) on your phone and tap **Download for Android**. Open the downloaded file, tap **Install** or **Update**, then **Open**. If Android asks, allow installation from the app opening the download. [Release downloads](https://github.com/aceholland/founders-house_/releases/tag/v0.8.2)
+
+## Use Guide Agent
+
+On first launch, read the safety information and choose your assistance preferences. On the **Assistant** screen, tap one action.
+
+| What you want to do | How to start |
+| --- | --- |
+| Hear or feel obstacle alerts | Tap **Check obstacles ahead**, allow the camera and point the rear camera forward. Keep using your usual mobility aid. |
+| Notice a sound | Tap **Listen for sounds**, allow the microphone and keep the app open. To try it, play a doorbell or horn from a second device. |
+| Use your head or face to control the phone | Tap **Start hands-free control**. Follow the accessibility setup, return to the app and allow the camera. Face the front camera and hold your head steady to calibrate. |
+
+After you start a tool, watch or listen for its status. Guide confirms once it processes a camera frame. Sound confirms once it analyzes microphone input. Hands-free control needs to see your face before the pointer is ready. If input stops, the app gives a recovery hint. Tap **Test feedback** to try your selected outputs without waiting for a real event. In the touch and vibration menu, use **Next tool** and the selected tool’s Start button.
+
+Tap **Stop** to finish. Choose **How to use** for help on the phone. **More assistance tools** includes reading, stories, routes and forms. **Modes & settings** lets you change how the assistant responds.
 
 ## Build and install
 
@@ -27,12 +41,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 To build a smaller APK for a modern ARM64 Android phone, append `-PguideAgentAbi=arm64-v8a` to the build command. The default multi-ABI debug APK targets ARM64, ARMv7 and 32-bit x86, the three architectures supplied by the pinned MediaPipe Tasks native libraries. An emulator needs one of these supported architectures. The development-machine script prints the output location and will keep the APK on the build drive if the project drive has insufficient space.
 
-Both 0.8.1 demo APKs passed signature verification and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
+Both 0.8.2 demo APKs passed signature verification, use the same signing certificate as 0.8.1 and omit Android’s internet permission. These checksums identify the archived debug-signed packages.
 
 | APK | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `guide-agent-0.8.1-arm64.apk` | 211,987,402 | `0f586c275088997ddd76d086fcea1e9764d6091f3f1853cb390534e9060d878e` |
-| `guide-agent-0.8.1-universal.apk` | 332,330,577 | `8b258f69807c79e4e285996fae1704a08364f9cc97f83e1abfb86e6db64121a1` |
+| `guide-agent-0.8.2-arm64.apk` | 211,862,599 | `6b7e1d1abe96b7eef74f54afcd1678854c4751d21a8dfb152bea5686e95fb4e3` |
+| `guide-agent-0.8.2-universal.apk` | 332,346,829 | `268598e8cd05467ccf4a90a12d54bbef249b88bd4ecdc7546c6c2e8b7724e51a` |
 
 Build-time dependencies require connectivity initially. Gradle verifies 64 model, language, configuration, reference, lesson and map assets by SHA-256. These include 30 authentic ISL videos and Curbcut's released surface model. The merged APK omits Android network permissions and MediaPipe's optional remote diagnostic transport components. Vosk unpacks its bundled model archives into private storage during first use.
 
@@ -82,7 +96,7 @@ Additional local stores retain user-confirmed object/scene summaries and revisit
 
 ## Visual and mobility guide brain
 
-Say or type **Start guide dog**, or select the yellow **Guide** card in **Modes & settings**. The live Guide combines camera observations, depth, movement and any active route for walking, support-cane/crutches, walker, manual-wheelchair and powered-wheelchair profiles.
+Tap **Check obstacles ahead** on the **Assistant** screen, or open the assistant conversation and say or type **Start guide dog**. The live Guide combines camera observations, depth, movement and any active route for walking, support-cane/crutches, walker, manual-wheelchair and powered-wheelchair profiles.
 
 - **Perception:** EfficientDet Lite0 recognizes obstacles. Fresh ARCore metric depth supplies measured distance, and Google Project Guideline's original Apache-2.0 depth model supplies relative inverse depth on ordinary cameras. The model can estimate metric distances when adequate ARCore tracking landmarks calibrate a timely frame. A bounded independent depth worker keeps slow neural predictions from holding up detector advisories. Uncalibrated output ranks objects without metres.
 - **Guide logic:** The phone evaluates the ground and swept user/device width in left, ahead and right corridors. It adjusts the observation horizon and STOP threshold using observed movement, selected mobility aid, width and mount height. Coherent observations and hazard override account for possible steps, drop-offs, steep surfaces and overhead obstacles.
@@ -134,11 +148,13 @@ Speaker comparison remains experimental and vulnerable to forged or replayed aud
 
 ## Interface and privacy
 
-The UI uses warm ivory, high-contrast dark ink, rose interaction accents, and yellow, blue and sage-green Guide, Sound and Control cards. Native controls have descriptive labels, scalable text and touch targets of at least 48 dp. The stop action remains visible and text identifies urgent priority.
+Home uses three task buttons on an ivory background. Conversation, extra tools, help and settings open separately. Native controls have descriptive labels, scalable text and touch targets of at least 48 dp. The stop action stays visible during monitoring and text identifies urgent priority.
 
 Camera and microphone sessions are explicit and offline. Guide and Sound pause on leaving the activity. The accessible Control foreground service can continue outside the app until the user stops it. Route GPS uses precise foreground location only by explicit selection. Other sensor tools open while stationary. The optional inline voice challenge during Guide does not need to pause its camera. System permissions and accessibility settings are controlled by Android.
 
 ## Verification and known limitations
+
+- Version 0.8.2 passed **212 JVM tests across 53 classes** and **12 Android integration tests** on the final ARM64 APK in airplane mode. The Android 14 emulator processed a virtual camera frame, classified recorded siren and horn samples, opened Android accessibility and permission settings, and played a signed story. In a separate manual check, starting Sound and tapping **Test feedback** displayed the expected messages. Lint reported zero errors and 97 warnings. Physical haptics, real head gestures and actual obstacle distances on the Vivo remain unverified.
 
 - Version 0.8.1 passed **211 JVM tests across 52 classes and 12 Android integration tests**. The Android 14 emulator had airplane mode enabled and Wi-Fi off. Lint reported zero errors and 96 warnings. Both APKs contained all 64 pinned assets with matching checksums.
 - The Guide camera test started monitoring from the main screen, observed a detector-processed camera frame and stopped through the Stop button. That camera-only frame reported 880 ms on the ARM64-translating emulator. This is one in-app processing measurement. End-to-end warning latency, sustained frame rate, actual drop detection and the tracked floor checks still require a physical depth-capable phone. Seven new JVM tests exercised simulated mixed-depth observations, drop confirmation, stale frames and competing hazards.

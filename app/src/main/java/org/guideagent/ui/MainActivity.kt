@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -44,6 +45,7 @@ import org.guideagent.core.GuideAid
 import org.guideagent.core.Haptic
 import org.guideagent.core.Mode
 import org.guideagent.core.ModeRouter
+import org.guideagent.core.MonitoringSession
 import org.guideagent.core.Priority
 import org.guideagent.core.Profile
 import org.guideagent.core.localizeAlert
@@ -73,10 +75,31 @@ class MainActivity : Activity() {
     private lateinit var alert: TextView
     private lateinit var modeText: TextView
     private lateinit var sensorText: TextView
+    private lateinit var testFeedbackButton: Button
+    private lateinit var feedbackNote: TextView
+    private val monitoring = MonitoringSession(SystemClock::elapsedRealtime)
+    private var operationNumber = 0L
+    private var waitingPromptGiven = false
+    private val statusTick = object : Runnable {
+        override fun run() {
+            if (!resumed || monitoring.mode == Mode.IDLE) return
+            displaySensorStatus()
+            val state = monitoring.state()
+            if (!waitingPromptGiven && !soundPausedForVoice &&
+                (state == MonitoringSession.State.WAITING || state == MonitoringSession.State.STALLED)) {
+                waitingPromptGiven = true
+                confirmOperation(homeSensorStatus(), Haptic.TOUCH_ATTENTION)
+            }
+            main.postDelayed(this, 2_000L)
+        }
+    }
     private lateinit var alertPanel: LinearLayout
+    private lateinit var stopButton: Button
+    private var sensorStatus = ""
     private lateinit var guideVoiceButton: Button
     private lateinit var brailleAlertButton: Button
     private var inlineGuideVoice: InlineGuideVoiceDialog? = null
+    private var operatingHelp: AlertDialog? = null
     private lateinit var profileSummary: TextView
     private lateinit var speechCheck: CheckBox
     private lateinit var vibrationCheck: CheckBox
@@ -86,7 +109,6 @@ class MainActivity : Activity() {
     private lateinit var inputSpinner: Spinner
     private lateinit var sensitivitySlider: SeekBar
     private lateinit var brailleCheck: CheckBox
-    private val modeButtons = mutableMapOf<Mode, Button>()
     private var profileUpdate = false
     private var resumed = false
     private var permissionMode: ModeRequest? = null
@@ -120,46 +142,38 @@ class MainActivity : Activity() {
 
     private fun showIntroduction() {
         val content = base().apply {
-            ui.addBlock(this, ui.heroCard().apply {
-                addView(ui.label("Guide Agent", 36, ui.primary, true))
-                addView(ui.label("Your offline assistant", 20, ui.accent, true))
-                addView(ui.label("Guide Agent helps you notice obstacles, environmental sounds and control your phone using facial gestures.", 20, ui.primary))
-            })
-            ui.addBlock(this, ui.card(ui.warningFill, ui.warning).apply {
-                addView(ui.label("Important safety information", 23, ui.warning, true))
-                addView(ui.label("Guide Agent is an experimental assistance tool that complements your cane or guide dog. Keep using your mobility aid and trusted safety practices. Obstacle and drop-off detection can miss hazards. Do not rely on this demo for road crossing, stairs or independent navigation.", 20, ui.primary))
-            })
-            ui.addBlock(this, ui.card().apply {
-                addView(ui.label("Your privacy", 23, ui.primary, true))
-                addView(ui.label("Camera and microphone data are processed in memory on your phone. The guide uses the rear camera only while Guide mode is selected. Hands-free control uses the front camera while explicitly active. Use the microphone by choosing Sound or speaking a request. You can stop any mode at any time.", 19, ui.secondary))
-                addView(ui.label("Your request text and replies can be saved in a private database on this phone. Manage or clear request history in Modes & settings.", 18, ui.secondary))
-                addView(ui.label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, ui.secondary))
-            })
+            addView(ui.label("Guide Agent", 34, ui.primary, true))
+            ui.addBlock(this, ui.label("Choose a tool to check for obstacles, notice sounds, or control your phone with head and face gestures.", 20, ui.primary))
+            addView(ui.label("Before using Guide", 21, ui.primary, true))
+            addView(ui.label("This demo can miss obstacles and drops. Keep using your cane, guide dog or other mobility aid. Use your usual support for stairs, road crossings and navigation.", 18, ui.secondary))
             addView(ui.button("I understand — continue", true) {
                 runtime.store.introductionAccepted = true
                 showPersonalizationSetup()
             })
+            addView(ui.button("Privacy and permissions", false, ::showPrivacyDetails))
+            addView(ui.label("Guide can use Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy).", 16, ui.secondary))
         }
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
+    }
+
+    private fun showPrivacyDetails() {
+        AlertDialog.Builder(this)
+            .setTitle("Privacy and permissions")
+            .setMessage("Camera images and microphone audio are processed on this phone. Guide uses the rear camera, Hands-free uses the front camera, and Sound uses the microphone. Android asks for permission when you start a tool that needs it.\n\nRecent requests and replies can be saved on this phone. You can turn history off or clear it in settings.\n\nGuide can use Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy).")
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     private fun showPersonalizationSetup() {
         val form = PersonalizationForm(this, ui, runtime.profile, !runtime.store.hasSavedProfile)
         val content = base().apply {
-            ui.addBlock(this, ui.heroCard().apply {
-                addView(ui.label("Make Guide Agent yours", 32, ui.primary, true))
-                addView(ui.label("Your preferences are saved on this phone.", 18, ui.secondary))
-            }, gap = 6)
+            addView(ui.label("Choose your assistance", 30, ui.primary, true))
             addView(form.view)
             addView(ui.button("Save my preferences", true) {
                 val saved = runtime.updateProfile(form.selectedProfile())
                 val completed = runCatching { runtime.store.personalizationCompleted = true }.isSuccess
                 showHome()
                 if (!saved || !completed) showSensorStatus("Preferences are active for this session. Local storage could not save them.")
-            })
-            addView(ui.button("Use all tools with current settings", false) {
-                runtime.store.personalizationCompleted = true
-                showHome()
             })
         }
         setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
@@ -194,7 +208,7 @@ class MainActivity : Activity() {
             background = ui.surface(ui.panel, ui.divider, radius = 22)
         }
         modeText = ui.badge("Mode: paused", ui.neutral)
-        val stopButton = ui.button("Stop", true) { stopActiveMode(false) }.apply {
+        stopButton = ui.button("Stop", true) { stopActiveMode(false) }.apply {
             contentDescription = "Stop active mode"
             gravity = Gravity.CENTER
             textSize = 16f
@@ -216,24 +230,46 @@ class MainActivity : Activity() {
         alert = ui.label("Ready", 26, ui.primary, true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        sensorText = ui.label("Select a mode or ask Guide Agent.", 16, ui.secondary)
+        sensorText = ui.label("", 16, ui.secondary)
         alertPanel.addView(statusHeader)
-        alertPanel.addView(alert)
-        alertPanel.addView(sensorText)
+        val statusBody = ui.column()
+        statusBody.addView(alert)
+        statusBody.addView(sensorText)
+        feedbackNote = ui.label("", 18, ui.primary).apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        statusBody.addView(feedbackNote)
+        testFeedbackButton = ui.button("Test feedback", false, ::testFeedback)
+        statusBody.addView(testFeedbackButton)
         guideVoiceButton = ui.button("Verified guide voice command", false, ::openInlineGuideVoice).apply {
             visibility = View.GONE
         }
-        alertPanel.addView(guideVoiceButton)
+        statusBody.addView(guideVoiceButton)
         brailleAlertButton = ui.button("Pause and read alert in Braille", false) {
             openAdditionalTool(AdditionalTool.BRAILLE, AdditionalTool.BRAILLE.request)
         }.apply { visibility = View.GONE }
-        alertPanel.addView(brailleAlertButton)
+        statusBody.addView(brailleAlertButton)
+        // Large text and long sensor messages can scroll without moving the Stop button.
+        val statusScroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxHeight = ui.dp(resources.configuration.screenHeightDp.coerceAtLeast(1) / 3)
+                val available = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED)
+                    maxHeight else minOf(maxHeight, MeasureSpec.getSize(heightMeasureSpec))
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST))
+            }
+        }
+        statusScroll.addView(statusBody)
+        alertPanel.addView(statusScroll)
         root.addView(alertPanel, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = ui.dp(6)
             bottomMargin = ui.dp(6)
         })
 
-        assistantTab = ui.navigationButton("Assistant", R.drawable.ic_assistant_tab, true) { showPage(true) }
+        assistantTab = ui.navigationButton("Assistant", R.drawable.ic_assistant_tab, true) {
+            closeConversation()
+            showPage(true)
+        }
         settingsTab = ui.navigationButton("Modes & settings", R.drawable.ic_settings_tab, false) { showPage(false) }
         val tabs = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -244,8 +280,11 @@ class MainActivity : Activity() {
         }
 
         val surfaceContainer = FrameLayout(this)
-        sound = SoundModule(this, runtime, ::showSensorStatus) { screenModeEnded(Mode.SOUND) }
-        guide = GuideModule(this, runtime, surfaceContainer, ::showSensorStatus) { screenModeEnded(Mode.GUIDE) }
+        sound = SoundModule(this, runtime, ::showSensorStatus, onSample = { sampleReceived(Mode.SOUND) }) {
+            screenModeEnded(Mode.SOUND)
+        }
+        guide = GuideModule(this, runtime, surfaceContainer, ::showSensorStatus,
+            onSample = { sampleReceived(Mode.GUIDE) }) { screenModeEnded(Mode.GUIDE) }
         router = ModeRouter(if (runtime.controlActive) Mode.CONTROL else Mode.IDLE,
             runtime.feedback, start = ::startMode, stop = ::stopMode, changed = ::showMode)
         matcher = SemanticModeMatcher(this)
@@ -253,9 +292,9 @@ class MainActivity : Activity() {
         voiceAvailable = voiceInput.isAvailable()
 
         assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, !compactLayout,
-            runtime::playTouchCue, runtime.hasVibrator()) {
-            editPersonalization(true)
-        }
+            runtime::playTouchCue, runtime.hasVibrator(), onMode = { mode -> requestMode(mode, false) },
+            onMoreTools = { openAdditionalTool(AdditionalTool.HUB, AdditionalTool.HUB.request) },
+            onHelp = ::showOperatingHelp, onLeaveChat = { closeConversation() })
         val pages = FrameLayout(this)
         settingsPage = ScrollView(this).apply {
             isFillViewport = true
@@ -285,6 +324,10 @@ class MainActivity : Activity() {
         }
         homeFeedbackListener = { event ->
             currentAlert = event
+            if (event != null) clearOperationNote()
+            if (event != null && event.priority >= Priority.WARNING) operatingHelp?.dismiss()
+            else operatingHelp?.getButton(AlertDialog.BUTTON_NEUTRAL)?.visibility =
+                if (event == null) View.VISIBLE else View.GONE
             renderAlert()
             if (event != null && event.priority >= Priority.WARNING && inlineGuideVoice != null) {
                 main.post {
@@ -310,9 +353,12 @@ class MainActivity : Activity() {
             if (!active) router.controlEnded()
             if (router.mode == Mode.CONTROL || !active) showSensorStatus(message)
             if (!active && wasControl) {
-                runtime.playTouchCue(if (message == "Control paused") Haptic.TOUCH_PAUSED else Haptic.TOUCH_ATTENTION)
+                if (message == "Control paused") runtime.playTouchCue(Haptic.TOUCH_PAUSED)
+                else if (resumed) confirmOperation(message, Haptic.TOUCH_ATTENTION)
             }
         }
+        runtime.controlSampleListener = { sampleReceived(Mode.CONTROL) }
+        if (runtime.controlActive) monitoring.start(Mode.CONTROL)
         showPage(true)
         showMode(router.mode)
         if (runtime.controlActive) showSensorStatus(runtime.controlStatus)
@@ -320,31 +366,13 @@ class MainActivity : Activity() {
 
     private fun buildSettings(): LinearLayout {
         val controls = ui.column()
-        controls.addView(ui.label("Your tools", 26, ui.primary, true))
-        addMode(controls, Mode.GUIDE)
-        addMode(controls, Mode.SOUND)
-        addMode(controls, Mode.CONTROL)
-        controls.addView(ui.button("Stop active mode", false) { stopActiveMode(false) })
-        controls.addView(ui.button("More assistance tools", false) {
-            submitAssistantRequest(AdditionalTool.HUB.request, RequestSource.SUGGESTION)
-        })
-        ui.addBlock(controls, ui.card(ui.green, ui.divider).apply {
-            addView(ui.label("Hands-free setup", 21, ui.primary, true))
-            addView(ui.button("Enable hands-free accessibility service", false, ::openAccessibilitySettings))
-            addView(ui.button("Recenter head pointer", false) {
-                if (runtime.controlActive) ControlService.instance?.recenter()
-                else showSensorStatus("Start Control mode first.")
-            })
-        })
+        controls.addView(ui.label("Settings", 28, ui.primary, true))
+        profileSummary = ui.label(AssistancePersonalization.summary(runtime.profile), 18, ui.secondary)
+        controls.addView(profileSummary)
+        controls.addView(ui.button("Change assistance needs", true) { editPersonalization(false) })
 
-        controls.addView(ui.label("Your preferences", 26, ui.primary, true))
-        ui.addBlock(controls, ui.card(ui.roseLight).apply {
-            addView(ui.label("Your assistance profile", 21, ui.primary, true))
-            profileSummary = ui.label(AssistancePersonalization.summary(runtime.profile), 19, ui.primary)
-            addView(profileSummary)
-            addView(ui.button("Change assistance needs", true) { editPersonalization(false) })
-        }, gap = 4)
-        ui.addBlock(controls, ui.card().apply {
+        val feedbackCard = settingsSection(controls, "feedback and language")
+        feedbackCard.apply {
             addView(ui.label("Preferred interaction", 20, ui.primary, true))
             inputSpinner = addSpinner(this, "Preferred interaction", AssistantInput.entries.map { it.title },
                 AssistantInput.entries.indexOf(runtime.profile.assistantInput)) { index ->
@@ -359,22 +387,7 @@ class MainActivity : Activity() {
                 listOf("en-IN", "en-US", "hi-IN").indexOf(runtime.profile.language).coerceAtLeast(0)) { index ->
                 save(runtime.profile.copy(language = listOf("en-IN", "en-US", "hi-IN")[index]))
             }
-        })
-
-        ui.addBlock(controls, ui.card().apply {
-            addView(ui.label("Request history", 21, ui.primary, true))
-            historyCheck = ui.checkBox("Save recent requests on this phone", runtime.profile.keepRequestHistory)
-            addView(historyCheck)
-            historyCheck.setOnCheckedChangeListener { _, checked ->
-                if (!profileUpdate) save(runtime.profile.copy(keepRequestHistory = checked))
-            }
-            historyStatus = ui.label("", 16, ui.secondary)
-            addView(historyStatus)
-            addView(ui.button("Clear request history", false, ::confirmClearHistory))
-            updateHistoryStatus()
-        })
-
-        val feedbackCard = ui.card()
+        }
         feedbackCard.addView(ui.label("Feedback channels", 21, ui.primary, true))
         speechCheck = ui.checkBox("Speech (offline installed voice)", runtime.profile.speech)
         vibrationCheck = ui.checkBox("Vibration", runtime.profile.vibration)
@@ -404,14 +417,12 @@ class MainActivity : Activity() {
         vibrationCheck.setOnCheckedChangeListener(channelListener)
         largeTextCheck.setOnCheckedChangeListener(channelListener)
         feedbackCard.addView(ui.label("Install your preferred offline Android text-to-speech voice before the demo. Large text and vibration remain available when speech is unavailable.", 16, ui.secondary))
-        ui.addBlock(controls, feedbackCard)
-        val sensitivityCard = ui.card()
+        val sensitivityCard = settingsSection(controls, "Guide and sound settings")
         sensitivitySlider = addSlider(sensitivityCard, "Guide and sound sensitivity", 100,
             (runtime.profile.sensitivity * 100).roundToInt(), { "$it%" }) {
             save(runtime.profile.copy(sensitivity = it / 100f))
         }
-        ui.addBlock(controls, sensitivityCard)
-        ui.addBlock(controls, ui.card(ui.gold).apply {
+        sensitivityCard.apply {
             addView(ui.label("Guide travel and clearance", 21, ui.primary, true))
             addView(ui.label("Mobility aid", 18, ui.primary, true))
             addSpinner(this, "Mobility aid", GuideAid.entries.map { it.title },
@@ -429,9 +440,13 @@ class MainActivity : Activity() {
             spatial.setOnCheckedChangeListener { _, checked ->
                 if (checked != runtime.profile.spatialTones) save(runtime.profile.copy(spatialTones = checked))
             }
-        })
-        ui.addBlock(controls, ui.card().apply {
-            addView(ui.label("Hands-free gestures", 21, ui.primary, true))
+        }
+        settingsSection(controls, "hands-free settings").apply {
+            addView(ui.button("Enable hands-free accessibility service", false, ::openAccessibilitySettings))
+            addView(ui.button("Recenter head pointer", false) {
+                if (runtime.controlActive) ControlService.instance?.recenter()
+                else showSensorStatus("Start Control mode first.")
+            })
             addView(ui.checkBox("Click after moving the pointer and holding it still", runtime.profile.dwellClick).apply {
                 setOnCheckedChangeListener { _, enabled -> save(runtime.profile.copy(dwellClick = enabled)) }
             })
@@ -453,11 +468,36 @@ class MainActivity : Activity() {
                 save(runtime.profile.copy(headTurn = actions[it]))
             }
             addView(ui.label("Hold your face neutral during calibration, move your head to position the cursor, then hold the selected gesture. Release before performing it again.", 17, ui.secondary))
-        })
-        ui.addBlock(controls, ui.card(ui.neutral).apply {
-            addView(ui.label("Guide mode uses Google Play Services for AR, governed by the Google Privacy Policy (policies.google.com/privacy).", 16, ui.secondary))
-        })
+        }
+        settingsSection(controls, "privacy and history").apply {
+            historyCheck = ui.checkBox("Save recent requests on this phone", runtime.profile.keepRequestHistory)
+            addView(historyCheck)
+            historyCheck.setOnCheckedChangeListener { _, checked ->
+                if (!profileUpdate) save(runtime.profile.copy(keepRequestHistory = checked))
+            }
+            historyStatus = ui.label("", 16, ui.secondary)
+            addView(historyStatus)
+            addView(ui.button("Clear request history", false, ::confirmClearHistory))
+            addView(ui.button("Privacy and permissions", false, ::showPrivacyDetails))
+            updateHistoryStatus()
+        }
         return controls
+    }
+
+    private fun settingsSection(parent: LinearLayout, name: String): LinearLayout {
+        val body = ui.column().apply {
+            visibility = View.GONE
+            setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(12))
+        }
+        val toggle = ui.button("Show $name", false) {}
+        toggle.setOnClickListener {
+            val opening = body.visibility != View.VISIBLE
+            body.visibility = if (opening) View.VISIBLE else View.GONE
+            toggle.text = if (opening) "Hide $name" else "Show $name"
+        }
+        parent.addView(toggle)
+        parent.addView(body)
+        return body
     }
 
     private fun showPage(assistant: Boolean) {
@@ -471,6 +511,58 @@ class MainActivity : Activity() {
         if (assistant) assistantPanel.showTouchControls()
         ui.styleNavigation(assistantTab, assistant, R.drawable.ic_assistant_tab)
         ui.styleNavigation(settingsTab, !assistant, R.drawable.ic_settings_tab)
+        displaySensorStatus()
+    }
+
+    private fun showOperatingHelp() {
+        if (runtime.feedback.current?.priority in setOf(Priority.WARNING, Priority.DANGER)) {
+            runtime.repeatCurrentAlert()
+            return
+        }
+        val instructions = ui.column().apply {
+            setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(8))
+            if (runtime.profile.assistantInput == AssistantInput.HAPTIC_FIRST) {
+                addView(ui.label("Touch and vibration", 20, ui.primary, true))
+                addView(ui.label("Tap Next tool to choose, then Start. Feel selection plays two quick pulses followed by one for Guide, two for Sound or three for Control. One long pulse means paused. Two longer pulses mean attention is needed. Tap Repeat alert to replay the current alert.", 17, ui.secondary))
+            }
+            addView(ui.label("Check obstacles ahead", 20, ui.primary, true))
+            addView(ui.label("Allow camera access. Hold the phone upright with the rear camera facing ahead. Start while stationary and keep using your cane or mobility aid.", 17, ui.secondary))
+            addView(ui.label("Listen for sounds", 20, ui.primary, true))
+            addView(ui.label("Allow microphone access and keep Guide Agent open. Play a doorbell or horn from another device at a comfortable volume. Recognized sounds trigger your chosen alerts.", 17, ui.secondary))
+            addView(ui.label("Start hands-free control", 20, ui.primary, true))
+            addView(ui.label("Enable Guide Agent in Android Accessibility settings. Return here and start hands-free control again. Allow the camera and face the front camera to center the pointer.", 17, ui.secondary))
+            addView(ui.label("Ask Guide Agent", 20, ui.primary, true))
+            addView(ui.label("Type a request such as “Read printed text” and tap Send. If offline voice input is available, tap Speak a request. Choose More assistance tools to browse.", 17, ui.secondary))
+            addView(ui.label("Stop or change settings", 20, ui.primary, true))
+            addView(ui.label("Tap Stop to end an active mode. Open Modes & settings to change your assistance needs, voice, vibration or large text.", 17, ui.secondary))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("How to use")
+            .setView(ScrollView(this).apply { addView(instructions) })
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Test feedback") { _, _ -> testFeedback() }
+            .create()
+        operatingHelp = dialog
+        dialog.setOnDismissListener { if (operatingHelp === dialog) operatingHelp = null }
+        dialog.show()
+        if (runtime.feedback.current != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).visibility = View.GONE
+    }
+
+    private fun closeConversation(): Boolean {
+        if (!assistantPanel.leaveConversation()) return false
+        cancelVoice(true)
+        cancelInterpretation()
+        return true
+    }
+
+    @Deprecated("Used for Android versions supported by this Activity")
+    override fun onBackPressed() {
+        if (::settingsPage.isInitialized && settingsPage.visibility == View.VISIBLE) {
+            showPage(true)
+            return
+        }
+        if (::assistantPanel.isInitialized && closeConversation()) return
+        super.onBackPressed()
     }
 
     private fun editPersonalization(fromAssistant: Boolean) {
@@ -604,7 +696,7 @@ class MainActivity : Activity() {
     private fun replyWithStatus(cue: Haptic = Haptic.modeCue(router.mode)) {
         val event = runtime.feedback.current
         assistantReply(AssistantLanguage.status(runtime.profile, router.mode,
-            event, sensorText.text.toString()), repeatAlert = true)
+            event, homeSensorStatus().ifBlank { "Select a mode." }), repeatAlert = true)
         if (event == null) runtime.playTouchCue(cue)
     }
 
@@ -618,28 +710,29 @@ class MainActivity : Activity() {
         assistantPanel.clearAction()
     }
 
-    private fun addMode(parent: LinearLayout, mode: Mode) {
-        val button = ui.toolButton(mode, ui.modeTitle(mode), ui.modeDetail(mode)) { requestMode(mode, false) }
-        modeButtons[mode] = button
-        parent.addView(button)
-    }
-
     private fun requestMode(mode: Mode, fromAssistant: Boolean) {
         if (mode != Mode.GUIDE) GuideRouteHandoff.cancelPending()
         cancelInterpretation()
         cancelVoice(false)
         assistantPanel.hideKeyboard()
-        if (fromAssistant && router.mode == mode) {
-            replyWithStatus()
+        if (router.mode == mode) {
+            if (fromAssistant) replyWithStatus()
+            else confirmOperation(homeSensorStatus(), Haptic.modeCue(mode))
             return
         }
         if (mode == Mode.CONTROL && ControlService.instance == null) {
             router.stopCurrent()
             showSensorStatus("Enable Guide Agent hands-free control in Android Accessibility settings, then return here.")
-            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
+            if (!fromAssistant) confirmOperation(sensorStatus, Haptic.TOUCH_ATTENTION)
             if (fromAssistant) assistantReply(phrase("Enable the hands-free accessibility service to control your phone with your face.",
                 "चेहरे से फोन चलाने के लिए एक्सेसिबिलिटी सेवा चालू करें।"),
                 actionLabel = "Enable accessibility service", action = ::openAccessibilitySettings)
+            else AlertDialog.Builder(this)
+                .setTitle("Set up hands-free control")
+                .setMessage("In Android Accessibility settings, turn on Guide Agent hands-free control. If Android marks it restricted, review the Allow restricted settings option in Guide Agent’s App info. Return here and tap Start hands-free control again.")
+                .setPositiveButton("Open accessibility settings") { _, _ -> openAccessibilitySettings() }
+                .setNegativeButton("Cancel", null)
+                .show()
             return
         }
         val request = ModeRequest(mode, fromAssistant)
@@ -647,7 +740,9 @@ class MainActivity : Activity() {
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             router.stopCurrent()
             permissionMode = request
-            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
+            val needed = if (mode == Mode.SOUND) "microphone" else "camera"
+            showSensorStatus("Waiting for $needed permission. Allow access to start this tool.")
+            if (!fromAssistant) confirmOperation(sensorStatus, Haptic.TOUCH_ATTENTION)
             if (fromAssistant) assistantReply(phrase("Grant the requested sensor permission to start this tool.",
                 "इस मोड के लिए आवश्यक अनुमति दें।"))
             requestPermissions(arrayOf(permission), MODE_PERMISSION)
@@ -656,12 +751,17 @@ class MainActivity : Activity() {
 
     private fun activateMode(request: ModeRequest) {
         router.select(request.mode)
-        val cue = if (router.mode == request.mode) Haptic.modeCue(router.mode) else Haptic.TOUCH_ATTENTION
-        if (request.fromAssistant) replyWithStatus(cue)
-        else runtime.playTouchCue(cue)
+        if (router.mode == request.mode) {
+            val starting = startingMessage(request.mode)
+            if (request.fromAssistant) assistantReply(starting, speak = false)
+        } else if (runtime.feedback.current == null) {
+            val reason = sensorStatus.ifBlank { "This tool could not start. Check access in Modes & settings." }
+            if (request.fromAssistant) assistantReply(reason, speak = false)
+            confirmOperation(reason, Haptic.TOUCH_ATTENTION)
+        }
     }
 
-    private fun stopActiveMode(fromAssistant: Boolean) {
+    private fun stopActiveMode(fromAssistant: Boolean, confirm: Boolean = true) {
         GuideRouteHandoff.cancelPending()
         inlineGuideVoice?.dismiss()
         cancelInterpretation()
@@ -669,17 +769,20 @@ class MainActivity : Activity() {
         runtime.cancelAssistantSpeech()
         router.stopCurrent()
         showSensorStatus("Paused. Camera and microphone off.")
-        runtime.playTouchCue(Haptic.TOUCH_PAUSED)
-        if (fromAssistant) assistantReply(phrase("Assistance is paused.", "सहायता रोक दी गई है।"))
+        val paused = phrase("Assistance is paused.", "सहायता रोक दी गई है।")
+        if (confirm) confirmOperation(paused, Haptic.TOUCH_PAUSED)
+        if (fromAssistant) assistantReply(paused, speak = false)
     }
 
     private fun openAccessibilitySettings() {
-        stopActiveMode(false)
+        stopActiveMode(false, confirm = false)
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     private fun openAdditionalTool(tool: AdditionalTool, request: String) {
-        stopActiveMode(false)
+        val wasIdle = router.mode == Mode.IDLE
+        stopActiveMode(false, confirm = false)
+        if (wasIdle) showSensorStatus("")
         runtime.cancelAssistantSpeech()
         additionalToolOpen = true
         startActivity(Intent(this, ToolActivity::class.java)
@@ -687,18 +790,25 @@ class MainActivity : Activity() {
             .putExtra(ToolActivity.EXTRA_REQUEST, request))
     }
 
-    private fun startMode(mode: Mode): Boolean = when (mode) {
-        Mode.IDLE -> true
-        Mode.GUIDE -> {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            guide.start().also { started -> if (!started) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    private fun startMode(mode: Mode): Boolean {
+        monitoring.start(mode)
+        waitingPromptGiven = false
+        clearOperationNote()
+        showSensorStatus(startingMessage(mode))
+        confirmOperation(startingMessage(mode), Haptic.ACTION)
+        return when (mode) {
+            Mode.IDLE -> true
+            Mode.GUIDE -> {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                guide.start().also { started -> if (!started) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            }
+            Mode.SOUND -> {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                sound.start()
+                true
+            }
+            Mode.CONTROL -> ControlService.instance?.begin() == true
         }
-        Mode.SOUND -> {
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            sound.start()
-            true
-        }
-        Mode.CONTROL -> ControlService.instance?.begin() == true
     }
 
     private fun stopMode(mode: Mode) {
@@ -720,19 +830,140 @@ class MainActivity : Activity() {
 
     private fun showMode(mode: Mode) {
         if (!::modeText.isInitialized) return
+        if (mode == Mode.IDLE) {
+            monitoring.start(Mode.IDLE)
+            clearOperationNote()
+        }
+        main.removeCallbacks(statusTick)
+        if (mode != Mode.IDLE && resumed) main.postDelayed(statusTick, 2_000L)
+        stopButton.visibility = if (mode == Mode.IDLE) View.GONE else View.VISIBLE
+        assistantPanel.setActiveMode(mode)
         if (::guideVoiceButton.isInitialized) guideVoiceButton.visibility =
             if (mode == Mode.GUIDE) View.VISIBLE else View.GONE
         if (mode != Mode.GUIDE) inlineGuideVoice?.dismiss()
-        modeButtons.forEach { (key, button) ->
-            ui.styleTool(button, key, ui.modeTitle(key), ui.modeDetail(key), key == mode)
-        }
         if (mode == Mode.CONTROL) showSensorStatus(runtime.controlStatus)
         renderAlert()
         updateVoiceUi()
     }
 
     private fun showSensorStatus(value: String) {
-        if (::sensorText.isInitialized && sensorText.text.toString() != value) sensorText.text = value
+        sensorStatus = value
+        displaySensorStatus()
+    }
+
+    private fun startingMessage(mode: Mode): String = when (mode) {
+        Mode.GUIDE -> phrase("Starting Guide. Point the rear camera ahead.", "गाइड शुरू हो रहा है। पीछे का कैमरा सामने रखें।")
+        Mode.SOUND -> phrase("Starting Sound. Opening the microphone.", "साउंड शुरू हो रहा है। माइक्रोफ़ोन खुल रहा है।")
+        Mode.CONTROL -> phrase("Starting hands-free control. Center your face in front of the phone.", "हैंड्स-फ्री कंट्रोल शुरू हो रहा है। अपना चेहरा फोन के सामने रखें।")
+        Mode.IDLE -> ""
+    }
+
+    private fun sampleReceived(mode: Mode) {
+        if (!resumed || router.mode != mode) return
+        val first = monitoring.sample(mode)
+        displaySensorStatus()
+        if (!first) return
+        val message = when (mode) {
+            Mode.GUIDE -> phrase("Guide is monitoring obstacles. You’ll be alerted when something is detected.", "गाइड बाधाएँ देख रहा है। बाधा मिलने पर अलर्ट आएगा।")
+            Mode.SOUND -> phrase("Sound is listening. A recognized sound will trigger an alert.", "साउंड सुन रहा है। पहचानी गई आवाज़ पर अलर्ट आएगा।")
+            Mode.CONTROL -> phrase("Hands-free control is ready. Move your head to move the pointer.", "हैंड्स-फ्री कंट्रोल तैयार है। पॉइंटर चलाने के लिए सिर हिलाएँ।")
+            Mode.IDLE -> return
+        }
+        confirmOperation(message, Haptic.modeCue(mode))
+    }
+
+    private fun confirmOperation(message: String, cue: Haptic, failurePrefix: String = "") {
+        val number = ++operationNumber
+        runtime.confirmOperation(message, cue) { reason ->
+            if (number == operationNumber && !isDestroyed && runtime.feedback.current == null) {
+                showOperationNote(failurePrefix + reason)
+            }
+        }
+    }
+
+    private fun testFeedback() {
+        if (runtime.feedback.current != null) return
+        val test = phrase("Feedback test. This is a sample.", "फ़ीडबैक परीक्षण। यह एक नमूना है।")
+        val note = when {
+            runtime.profile.vibration && !runtime.hasVibrator() -> "$test This device has no vibrator."
+            runtime.profile.largeText -> test
+            else -> "Feedback test requested."
+        }
+        showOperationNote(note)
+        confirmOperation(test, Haptic.ACTION, "$note\n")
+        val number = operationNumber
+        main.postDelayed({
+            if (number == operationNumber && !isDestroyed && feedbackNote.text == note) {
+                clearOperationNote()
+                displaySensorStatus()
+            }
+        }, 8_000L)
+    }
+
+    private fun showOperationNote(message: String) {
+        feedbackNote.text = message
+        feedbackNote.visibility = View.VISIBLE
+        displaySensorStatus()
+    }
+
+    private fun clearOperationNote() {
+        operationNumber++
+        feedbackNote.visibility = View.GONE
+        feedbackNote.text = ""
+    }
+
+    private fun homeSensorStatus(): String {
+        val mode = monitoring.mode
+        val state = monitoring.state()
+        if (state == MonitoringSession.State.OFF || soundPausedForVoice ||
+            sensorStatus.startsWith("Microphone blocked.")) return sensorStatus
+        if (state == MonitoringSession.State.WAITING || state == MonitoringSession.State.STALLED) {
+            return when (mode) {
+                Mode.SOUND -> if (state == MonitoringSession.State.WAITING)
+                    "Still waiting for microphone input. Check Android microphone access, then stop and retry."
+                    else "No recent microphone input. Check Android microphone access, then stop and retry."
+                Mode.GUIDE -> if (state == MonitoringSession.State.WAITING)
+                    "Still waiting for a camera image. Keep the rear camera uncovered, then stop and retry."
+                    else "No recent camera image. Stop and restart Guide. Keep using your mobility aid."
+                Mode.CONTROL -> "Waiting for your face. Face the front camera in good light to move the pointer."
+                Mode.IDLE -> sensorStatus
+            }
+        }
+        if (state == MonitoringSession.State.STARTING) return startingMessage(mode)
+        return when (mode) {
+            Mode.SOUND -> if (sensorStatus.contains("unavailable", ignoreCase = true)) sensorStatus
+                else "Listening. A recognized sound will trigger an alert."
+            Mode.CONTROL -> sensorStatus
+            Mode.GUIDE -> when {
+                sensorStatus.startsWith("Camera-only Guide · ") -> "Monitoring obstacles. Distance unavailable." +
+                    sensorStatus.substringAfter(" · distance unavailable", "")
+                sensorStatus.startsWith("Guide · ") && sensorStatus.contains(" processed fps · ") -> {
+                    val fields = sensorStatus.split(" · ")
+                    val distance = when (fields.getOrNull(3)) {
+                        "Direct metric depth" -> "Distance is available."
+                        "Calibrated model estimate" -> "Distances are approximate."
+                        else -> "Distance unavailable."
+                    }
+                    // The final fields, when present, contain the user's live route instructions.
+                    (listOf("Monitoring obstacles. $distance") + fields.drop(6)).joinToString(" · ")
+                }
+                sensorStatus.startsWith("Guide warming") -> "Monitoring obstacles. Waiting for depth."
+                else -> "Monitoring obstacles. $sensorStatus"
+            }
+            Mode.IDLE -> sensorStatus
+        }
+    }
+
+    private fun displaySensorStatus() {
+        if (!::sensorText.isInitialized || !::router.isInitialized) return
+        val showDiagnostics = ::settingsPage.isInitialized && settingsPage.visibility == View.VISIBLE
+        val display = if (showDiagnostics) sensorStatus else homeSensorStatus()
+        if (sensorText.text.toString() != display) sensorText.text = display
+        sensorText.visibility = if (display.isBlank()) View.GONE else View.VISIBLE
+        testFeedbackButton.visibility =
+            if (router.mode != Mode.IDLE && runtime.feedback.current == null) View.VISIBLE else View.GONE
+        alertPanel.visibility = if (router.mode != Mode.IDLE || currentAlert != null || display.isNotBlank() ||
+            feedbackNote.visibility == View.VISIBLE || brailleAlertButton.visibility == View.VISIBLE) View.VISIBLE else View.GONE
     }
 
     private fun renderAlert() {
@@ -774,7 +1005,9 @@ class MainActivity : Activity() {
             router.mode == Mode.IDLE -> "Ready"
             else -> "No active alert"
         }
+        alert.visibility = if (event != null && runtime.profile.largeText) View.VISIBLE else View.GONE
         if (alert.text.toString() != message) alert.text = message
+        displaySensorStatus()
     }
 
     private fun save(profile: Profile) {
@@ -936,7 +1169,7 @@ class MainActivity : Activity() {
             router.mode == Mode.SOUND -> "Speaking a request briefly pauses sound monitoring. Type for uninterrupted monitoring."
             else -> "Microphone is on only for your voice request."
         }
-        assistantPanel.updateVoice(false, message)
+        assistantPanel.updateVoice(false, message, voiceAvailable)
     }
 
     private fun addSlider(parent: LinearLayout, title: String, max: Int, initial: Int,
@@ -1020,16 +1253,36 @@ class MainActivity : Activity() {
             if (resumed) activateMode(requested) else pendingStart = requested
         } else {
             if (requested.mode == Mode.GUIDE) GuideRouteHandoff.cancelPending()
-            showSensorStatus("Permission denied. You can grant it from Settings and try again.")
-            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
-            if (requested.fromAssistant) assistantReply(phrase("Sensor permission is required to start this mode.",
-                "यह मोड शुरू करने के लिए सेंसर की अनुमति चाहिए।"))
+            val microphone = requested.mode == Mode.SOUND
+            val permission = if (microphone) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA
+            val sensor = if (microphone) "Microphone" else "Camera"
+            val canAskAgain = shouldShowRequestPermissionRationale(permission)
+            val explanation = if (canAskAgain) "Start this tool again and allow ${sensor.lowercase()} access."
+                else "In Android app settings, open Permissions and allow ${sensor.lowercase()} access. Then return here and start the tool again."
+            showSensorStatus("$sensor access is off. $explanation")
+            confirmOperation(sensorStatus, Haptic.TOUCH_ATTENTION)
+            if (!canAskAgain) {
+                AlertDialog.Builder(this)
+                    .setTitle("Allow ${sensor.lowercase()} access")
+                    .setMessage(explanation)
+                    .setPositiveButton("Open app settings") { _, _ ->
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.fromParts("package", packageName, null)))
+                    }
+                    .setNegativeButton("Later", null)
+                    .show()
+            } else if (requested.fromAssistant) assistantReply(phrase(explanation,
+                "यह मोड फिर से शुरू करें और सेंसर की अनुमति दें।"), speak = false)
         }
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
+        if (monitoring.mode != Mode.IDLE) {
+            main.removeCallbacks(statusTick)
+            main.post(statusTick)
+        }
         homeFeedbackListener?.let { runtime.text.listener = it }
         if (additionalToolOpen && ::assistantPanel.isInitialized) {
             additionalToolOpen = false
@@ -1062,6 +1315,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         inlineGuideVoice?.dismiss()
         resumed = false
+        main.removeCallbacks(statusTick)
         if (::router.isInitialized) {
             cancelVoice(false)
             cancelInterpretation()
@@ -1084,6 +1338,7 @@ class MainActivity : Activity() {
         if (::guide.isInitialized) guide.stop()
         if (runtime.text.listener === homeFeedbackListener) runtime.text.listener = null
         runtime.controlListener = null
+        runtime.controlSampleListener = null
         runtime.assistant.storageListener = null
         super.onDestroy()
     }

@@ -60,7 +60,6 @@ internal class TactilePanel(
             send(AssistantLanguage.prompt(profile, Mode.IDLE))
         }.apply { gravity = Gravity.CENTER })
         view.addView(information)
-        view.addView(ui.label("Touch cues start with two quick pulses and a pause. Then one pulse indicates Guide, two indicate Sound and three indicate Control. One long pulse means paused, two longer pulses mean attention is needed. Repeat alert replays a current hazard vibration or reports the active mode or paused state.", 16, ui.secondary))
         updateSelection()
     }
 
@@ -103,7 +102,10 @@ internal class TactilePanel(
     }
 
     private fun LinearLayout.addAction(button: Button) {
-        addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+        val stacked = resources.configuration.fontScale >= 1.3f
+        if (stacked) orientation = LinearLayout.VERTICAL
+        val params = if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
+        addView(button, params.apply {
             setMargins(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
         })
     }

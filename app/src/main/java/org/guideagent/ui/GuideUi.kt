@@ -94,6 +94,13 @@ internal class GuideUi(private val context: Context) {
         button.background = ripple(rose, border, radius = 18)
     }
 
+    fun textButton(title: String, action: () -> Unit) = button(title, false, action).apply {
+        setTextColor(accent)
+        stateListAnimator = null
+        elevation = 0f
+        background = ripple(this@GuideUi.background, radius = 12)
+    }
+
     fun styleNavigation(button: Button, selected: Boolean, iconRes: Int) {
         val textColor = if (selected) primary else panel
         button.setTextColor(textColor)
@@ -191,24 +198,6 @@ internal class GuideUi(private val context: Context) {
         isChecked = checked
         setTextColor(primary)
         buttonTintList = ColorStateList.valueOf(accent)
-    }
-
-    fun needCheckBox(mode: Mode, title: String, detail: String, checked: Boolean) =
-        checkBox(title, checked).apply {
-            text = twoLineLabel(title, detail)
-            minHeight = dp(76)
-            minimumHeight = dp(76)
-            setPadding(dp(12), dp(10), dp(14), dp(10))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(5)
-                bottomMargin = dp(5)
-            }
-            styleNeed(this, mode)
-        }
-
-    fun styleNeed(check: CheckBox, mode: Mode) {
-        check.background = ripple(modeColor(mode), if (check.isChecked) primary else border,
-            radius = 20, strokeWidth = if (check.isChecked) 2 else 1)
     }
 
     fun card(fill: Int = panel, stroke: Int = divider, padding: Int = 16) = column().apply {

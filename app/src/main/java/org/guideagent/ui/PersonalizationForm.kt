@@ -1,8 +1,8 @@
 package org.guideagent.ui
 
 import android.content.Context
+import android.view.View
 import org.guideagent.R
-
 import org.guideagent.core.AssistanceNeed
 import org.guideagent.core.AssistancePersonalization
 import org.guideagent.core.AssistantInput
@@ -17,24 +17,20 @@ internal class PersonalizationForm(
 ) {
     val view = ui.column()
     private val choices = AssistanceNeed.entries.associateWith { need ->
-        ui.needCheckBox(need.mode, need.title, when (need) {
-            AssistanceNeed.VISION -> "Obstacles, direction and distance"
-            AssistanceNeed.HEARING -> "Sirens, horns and other sounds"
-            AssistanceNeed.MOBILITY -> "Head pointer and facial gestures"
-        }, need in initial.assistanceNeeds)
+        ui.checkBox(need.title, need in initial.assistanceNeeds)
     }
-    private val suggested = ui.checkBox("Apply recommended feedback and interaction preferences", suggestDefaults)
-    private val preview = ui.label("", 17, ui.accent)
+    private val suggested = ui.checkBox("Use suggested settings", suggestDefaults)
+    private val preview = ui.label("", 17, ui.secondary).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     private var suggestionEdited = false
     private var updatingSuggestion = false
 
     init {
-        view.addView(ui.label("Choose your assistance", 24, ui.primary, true))
-        view.addView(ui.label("Choose any combination. Select Vision and Hearing together for deafblind assistance. You can change your choices later.", 18, ui.secondary))
-        choices.forEach { (need, choice) ->
+        view.addView(ui.label("Choose any that fit. For deafblind support, choose Vision and Hearing together. All tools stay available.", 18, ui.secondary))
+        choices.values.forEach { choice ->
             view.addView(choice)
             choice.setOnCheckedChangeListener { _, _ ->
-                ui.styleNeed(choice, need.mode)
                 if (!suggestionEdited) {
                     updatingSuggestion = true
                     suggested.isChecked = suggestDefaults || selectedNeeds() != initial.assistanceNeeds
@@ -48,9 +44,7 @@ internal class PersonalizationForm(
             if (!updatingSuggestion) suggestionEdited = true
             updatePreview()
         }
-        val previewCard = ui.card(ui.roseLight, ui.divider, padding = 14)
-        previewCard.addView(preview)
-        ui.addBlock(view, previewCard)
+        view.addView(preview)
         updatePreview()
     }
 

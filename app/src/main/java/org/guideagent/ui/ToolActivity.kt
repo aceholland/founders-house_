@@ -2,6 +2,7 @@ package org.guideagent.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.ActivityNotFoundException
@@ -105,18 +106,14 @@ class ToolActivity : Activity() {
             setBackgroundColor(ui.background)
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
         }
-        val header = ui.column().apply {
-            addView(ui.button("Back to assistant", false) { finish() })
-            addView(ui.label(tool.title, 28, ui.primary, true))
-            addView(ui.label(tool.detail, 17, ui.secondary))
-        }
-        root.addView(header)
+        root.addView(ui.button("Back", false) { finish() })
         alertView = ui.label("", 22, ui.danger, true).apply {
             visibility = View.GONE
             setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
         }
         root.addView(alertView)
-        statusView = ui.label("Ready", 17, ui.secondary).apply {
+        statusView = ui.label("", 17, ui.secondary).apply {
+            visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         resultView = ui.label("", 20, ui.primary).apply {
@@ -128,6 +125,8 @@ class ToolActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             val contents = ui.column()
+            contents.addView(ui.label(tool.title, 28, ui.primary, true))
+            if (tool != AdditionalTool.HUB) contents.addView(ui.label(tool.detail, 17, ui.secondary))
             contents.addView(statusView)
             contents.addView(resultView)
             contents.addView(when (tool) {
@@ -154,33 +153,35 @@ class ToolActivity : Activity() {
     }
 
     private fun toolHub(): LinearLayout = ui.column().apply {
-        val needs = runtime.profile.assistanceNeeds
-        val preferred = linkedSetOf<AdditionalTool>()
-        if (AssistanceNeed.VISION in needs) {
-            preferred += listOf(AdditionalTool.VOICE_WORKFLOW, AdditionalTool.READ, AdditionalTool.SCENE,
-                AdditionalTool.KIOSK, AdditionalTool.BRAILLE, AdditionalTool.CONTACT)
-        }
-        if (AssistanceNeed.HEARING in needs) {
-            preferred += listOf(AdditionalTool.COMMUNICATE, AdditionalTool.SOUND_TRAINER, AdditionalTool.SIGNS, AdditionalTool.STORIES,
-                AdditionalTool.BRAILLE)
-        }
-        if (AssistanceNeed.MOBILITY in needs) preferred += AdditionalTool.ROUTE
-        preferred += AdditionalTool.entries.filter { it != AdditionalTool.HUB }
-        preferred.forEach { tool ->
-            ui.addBlock(this, ui.card().apply {
-                addView(ui.label(tool.title, 22, ui.primary, true))
-                addView(ui.label(tool.detail, 16, ui.secondary))
-                addView(ui.button("Open ${tool.title}", false) {
-                    runtime.assistant.receive(tool.request, RequestSource.SUGGESTION)
-                    startActivity(Intent(this@ToolActivity, ToolActivity::class.java).putExtra(EXTRA_TOOL, tool.name))
-                })
-            }, gap = 4)
+        data class Group(val name: String, val need: AssistanceNeed?, val tools: List<AdditionalTool>)
+        val groups = listOf(
+            Group("Reading and surroundings", AssistanceNeed.VISION, listOf(AdditionalTool.READ,
+                AdditionalTool.SCENE, AdditionalTool.SOCIAL, AdditionalTool.BRAILLE)),
+            Group("Hearing and communication", AssistanceNeed.HEARING, listOf(AdditionalTool.COMMUNICATE,
+                AdditionalTool.SIGNS, AdditionalTool.STORIES, AdditionalTool.SOUND_TRAINER)),
+            Group("Routes and contacts", AssistanceNeed.MOBILITY, listOf(AdditionalTool.ROUTE, AdditionalTool.CONTACT)),
+            Group("Forms, payments and voice workflows", null, listOf(AdditionalTool.KIOSK,
+                AdditionalTool.HOSPITAL_REGISTRATION, AdditionalTool.CLIENT_REGISTRATION, AdditionalTool.VOICE_WORKFLOW))
+        )
+        groups.sortedByDescending { it.need in runtime.profile.assistanceNeeds }.forEach { group ->
+            addView(ui.button(group.name, false) {
+                AlertDialog.Builder(this@ToolActivity)
+                    .setTitle(group.name)
+                    .setItems(group.tools.map { it.title }.toTypedArray()) { _, index ->
+                        val tool = group.tools[index]
+                        runtime.assistant.receive(tool.request, RequestSource.SUGGESTION)
+                        startActivity(Intent(this@ToolActivity, ToolActivity::class.java).putExtra(EXTRA_TOOL, tool.name))
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            })
         }
     }
 
     internal fun status(message: String) = onMain {
         if (::statusView.isInitialized && !isDestroyed && statusView.text.toString() != message) {
             statusView.text = message
+            statusView.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
         }
     }
 

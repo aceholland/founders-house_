@@ -48,12 +48,14 @@ class GuideModule(
     private val runtime: AgentRuntime,
     private val surfaceContainer: FrameLayout,
     private val status: (String) -> Unit,
+    private val onSample: () -> Unit = {},
     private val ended: () -> Unit = {}
 ) {
     private var session: Session? = null
     private var surface: GLSurfaceView? = null
     private var renderer: GuideRenderer? = null
     private var relativeCamera: RelativeGuideCamera? = null
+    private var nextSampleAt = 0L
     private var sensorStatus = ""
     private var routeStatus = ""
     private val routeNavigator = GuideRouteNavigator(activity) { message ->
@@ -67,6 +69,15 @@ class GuideModule(
     private fun showStatus(message: String) {
         sensorStatus = message
         status(listOf(message, routeStatus).filter { it.isNotBlank() }.joinToString(" · "))
+    }
+
+    private fun publishObservation(events: List<FeedbackEvent>) {
+        runtime.feedback.replace("guide", events)
+        val now = SystemClock.elapsedRealtime()
+        if (now >= nextSampleAt) {
+            nextSampleAt = now + 1_000L
+            onSample()
+        }
     }
 
     fun setObjective(value: GuideObjective?) {
@@ -134,6 +145,7 @@ class GuideModule(
 
     fun stop() {
         generation++
+        nextSampleAt = 0L
         routeNavigator.stop()
         routeStatus = ""
         relativeCamera?.close()
@@ -174,7 +186,7 @@ class GuideModule(
                     }
                     activity.runOnUiThread {
                         if (token == generation) {
-                            runtime.feedback.replace("guide", events)
+                            publishObservation(events)
                             if (updateStatus) showStatus("Camera-only Guide · $latency ms · $source · distance unavailable")
                         }
                     }
@@ -489,7 +501,7 @@ class GuideModule(
                     "Requested direction unresolved. Stop and check.", 0.2f, Haptic.NONE)
             } else null
             val events = listOfNotNull(adjusted, target, routeEvent(), directionCue)
-            post { runtime.feedback.replace("guide", events) }
+            post { publishObservation(events) }
             return true
         }
 
@@ -526,7 +538,7 @@ class GuideModule(
             val observations = detections.map { SceneObservation(it.label, it.direction) }
             RecentGuideScene.publish(capturedAt, now, observations)
             latestGuidance = now to "Distance and corridor clearance are unavailable. Keep checking with your mobility aid."
-            post { runtime.feedback.replace("guide", listOfNotNull(relativeGuideEvent(detections, map),
+            post { publishObservation(listOfNotNull(relativeGuideEvent(detections, map),
                 targetEvent(observations), routeEvent())) }
         }
 

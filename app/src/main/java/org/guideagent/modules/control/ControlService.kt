@@ -45,6 +45,7 @@ class ControlService : AccessibilityService() {
     private var stopButton: Button? = null
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
+    private var nextSampleAt = 0L
     private val dwell = PointerDwell()
     private var actionSequence = 0
     private val screenGrant = ScreenReadGrant(SystemClock::elapsedRealtime)
@@ -83,15 +84,13 @@ class ControlService : AccessibilityService() {
             }, { message ->
                 main.post {
                     if (token == generation) {
-                        stopControl()
-                        runtime.reportControl(false, message)
+                        stopControl(message)
                     }
                 }
             }).also { it.start() }
             true
         } catch (_: Exception) {
-            stopControl()
-            runtime.reportControl(false, "Control unavailable. Start it from Guide Agent with the camera permission enabled.")
+            stopControl("Control unavailable. Start it from Guide Agent with the camera permission enabled.")
             false
         }
     }
@@ -163,13 +162,19 @@ class ControlService : AccessibilityService() {
         val x = view.width * frame.x
         val y = view.height * frame.y
         val settings = runtime.profile
+        val now = SystemClock.uptimeMillis()
+        val fresh = now - frame.time in 0L..400L
         if (frame.action != null || frame.gestureHeld || !settings.dwellClick ||
-            SystemClock.uptimeMillis() - frame.time !in 0L..400L || view.width == 0 || view.height == 0 ||
+            !fresh || view.width == 0 || view.height == 0 ||
             getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
             dwell.reset()
             frame.action?.let { action -> execute(action, x, y) }
         } else if (dwell.update(x, y, 14f * resources.displayMetrics.density, settings.dwellMs, frame.time)) {
             execute(GestureAction.CLICK, x, y)
+        }
+        if (active && fresh && now >= nextSampleAt) {
+            nextSampleAt = now + 1_000L
+            runtime.reportControlSample()
         }
     }
 
@@ -316,9 +321,10 @@ class ControlService : AccessibilityService() {
         } finally { recycleScreenNode(root) }
     }
 
-    fun stopControl() {
+    fun stopControl(reason: String = "Control paused") {
         dwell.reset()
         generation++
+        nextSampleAt = 0L
         active = false
         camera?.close()
         camera = null
@@ -329,7 +335,7 @@ class ControlService : AccessibilityService() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         if (::runtime.isInitialized) {
             runtime.feedback.clear("control")
-            runtime.reportControl(false, "Control paused")
+            runtime.reportControl(false, reason)
         }
     }
 

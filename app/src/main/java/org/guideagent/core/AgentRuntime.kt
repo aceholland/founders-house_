@@ -30,6 +30,9 @@ class AgentRuntime private constructor(context: Context) {
     var controlStatus = "Control paused"
         private set
     var controlListener: ((Boolean, String) -> Unit)? = null
+    internal var controlSampleListener: (() -> Unit)? = null
+
+    internal fun reportControlSample() { controlSampleListener?.invoke() }
 
     fun reportControl(active: Boolean, status: String) {
         if (controlActive == active && controlStatus == status) return
@@ -64,6 +67,15 @@ class AgentRuntime private constructor(context: Context) {
     }
 
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
+
+    /** Transient operating cues never become sensor alerts or Braille history. */
+    internal fun confirmOperation(message: String, cue: Haptic, onSpeechUnavailable: (String) -> Unit): Boolean {
+        if (feedback.current != null) return false
+        if (profile.vibration) feedback.announceIfQuiet(FeedbackEvent("operation", Priority.INFO,
+            "", 0f, cue), vibration)
+        if (profile.speech) announceAssistant(message, onUnavailable = onSpeechUnavailable)
+        return true
+    }
 
     fun speakExplicit(message: String, language: String? = null, onUnavailable: ((String) -> Unit)? = null): Boolean {
         return speakPrompt(message, language, onUnavailable, null)

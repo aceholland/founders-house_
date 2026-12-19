@@ -9,8 +9,10 @@ package org.guideagent.modules.sound
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -29,9 +31,11 @@ class SoundModule(
     context: Context,
     private val runtime: AgentRuntime,
     private val status: (String) -> Unit,
+    private val onSample: () -> Unit = {},
     private val ended: () -> Unit = {}
 ) {
     private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val microphoneLock = Any()
@@ -66,6 +70,7 @@ class SoundModule(
             var wake: SharedMicWakeWord? = null
             var example: SoundSample? = null
             var failed = false
+            var microphoneBlocked = false
             try {
                 if (token != generation) return@execute
                 // Failure to read learned sounds must never prevent built-in hazard monitoring.
@@ -87,13 +92,14 @@ class SoundModule(
                     record.startRecording()
                     check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone unavailable" }
                 }
+                val listeningStatus = when {
+                    saved == null -> "Listening for built-in sounds. Saved custom sounds are unavailable."
+                    saved.isNotEmpty() -> "Listening for sirens, horns, shouting, alarms, doorbells, knocks and your saved sounds."
+                    else -> "Listening for sirens, horns, shouting, alarms, doorbells and knocks"
+                }
                 post(token) {
-                    status(when {
-                        capture != null -> "Listening now. Make the sound within five seconds."
-                        saved == null -> "Listening for built-in sounds. Saved custom sounds are unavailable."
-                        saved.isNotEmpty() -> "Listening for sirens, horns, shouting, alarms, doorbells, knocks and your saved sounds."
-                        else -> "Listening for sirens, horns, shouting, alarms, doorbells and knocks"
-                    })
+                    status(if (capture != null) "Listening now. Make the sound within five seconds."
+                        else "Microphone open. Checking the first sound sample…")
                 }
 
                 val block = ShortArray(HOP)
@@ -109,6 +115,7 @@ class SoundModule(
                 val alerts = SoundAlerts()
                 var filled = 0
                 var capturedWindows = 0
+                var nextSampleAt = 0L
                 while (token == generation) {
                     var read = 0
                     while (read < block.size && token == generation) {
@@ -117,6 +124,11 @@ class SoundModule(
                         read += count
                     }
                     if (token != generation) break
+                    if (capture == null && isMicrophoneBlocked(record)) {
+                        microphoneBlocked = true
+                        failed = true
+                        break
+                    }
                     wake?.offer(block)
                     samples.copyInto(samples, 0, HOP, WINDOW)
                     for (i in block.indices) samples[WINDOW - HOP + i] = block[i] / 32768f
@@ -144,6 +156,12 @@ class SoundModule(
                             val builtIn = alerts.classify(scores, runtime.profile.sensitivity, now)
                             val custom = customAlerts.classify(sample?.feature, now)
                             runtime.feedback.replace("sound", builtIn + custom)
+                            val deliveredAt = SystemClock.elapsedRealtime()
+                            if (deliveredAt >= nextSampleAt && deliveredAt - now <= 2_000L) {
+                                if (nextSampleAt == 0L && phrase == null) status(listeningStatus)
+                                nextSampleAt = deliveredAt + 1_000L
+                                onSample()
+                            }
                         }
                     }
                 }
@@ -170,13 +188,23 @@ class SoundModule(
                 }
             } else if (failed) {
                 post(token) {
-                    status("Sound unavailable. Check microphone access and restart the mode.")
+                    val message = if (microphoneBlocked) "Microphone blocked. Turn on microphone access in Android or close the other recording app, then start Sound again."
+                        else "Sound unavailable. Check microphone access and restart the mode."
+                    status(message)
+                    runtime.feedback.clear("sound-phrase")
                     runtime.feedback.replace("sound", listOf(FeedbackEvent("sound-unavailable", Priority.WARNING,
-                        "Sound monitoring unavailable.", 1f, Haptic.NEAR)))
+                        if (microphoneBlocked) "Microphone blocked. Sound monitoring stopped." else "Sound monitoring unavailable.",
+                        1f, Haptic.NEAR)))
                     ended()
                 }
             }
         }
+    }
+
+    private fun isMicrophoneBlocked(record: AudioRecord): Boolean {
+        if (audioManager?.isMicrophoneMute == true) return true
+        return Build.VERSION.SDK_INT >= 29 &&
+            runCatching { record.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true
     }
 
     private fun post(token: Int, action: () -> Unit) {

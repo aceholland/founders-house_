@@ -17,7 +17,6 @@ import java.util.concurrent.Executors
 /** Streams generated speech directly to the speaker. New feedback immediately cancels older audio. */
 internal class ElevenLabsSpeechOutput(
     private val api: ElevenLabsApi,
-    private val credentials: ElevenLabsCredentials,
     private val profile: () -> Profile,
     private val status: (String) -> Unit
 ) : FeedbackOutput {
@@ -41,12 +40,7 @@ internal class ElevenLabsSpeechOutput(
 
     private fun speak(token: Int, text: String, language: String) {
         if (token != generation) return
-        val key = credentials.readKey()
-        if (key == null) {
-            report(token, "Add your ElevenLabs API key to enable speech.")
-            return
-        }
-        val call = api.speech(key, text, language)
+        val call = api.speech(text, language)
         synchronized(lock) {
             if (token != generation) return
             activeCall = call

@@ -4,7 +4,6 @@ import android.content.Context
 import org.guideagent.assistant.AssistantBackend
 import org.guideagent.assistant.SqliteAssistantHistory
 import org.guideagent.voice.ElevenLabsApi
-import org.guideagent.voice.ElevenLabsCredentials
 import org.guideagent.voice.ElevenLabsSpeechOutput
 
 class AgentRuntime private constructor(context: Context) {
@@ -15,12 +14,11 @@ class AgentRuntime private constructor(context: Context) {
     var profilePersisted = true
         private set
     internal val assistant = AssistantBackend(SqliteAssistantHistory(database), { profile.keepRequestHistory })
-    internal val voiceCredentials = ElevenLabsCredentials(context)
     internal val voiceApi = ElevenLabsApi()
-    internal var voiceStatus = if (voiceCredentials.hasKey()) "ElevenLabs key saved." else "ElevenLabs key needed."
+    internal var voiceStatus = "Tap Speak to start."
         private set
     internal var voiceStatusListener: ((String) -> Unit)? = null
-    private val speech = ElevenLabsSpeechOutput(voiceApi, voiceCredentials, { profile }) { updateVoiceStatus(it) }
+    private val speech = ElevenLabsSpeechOutput(voiceApi, { profile }) { updateVoiceStatus(it) }
     private val vibration = VibrationOutput(context) { profile }
     val text = TextOutput()
     val feedback = FeedbackEngine(listOf(speech, vibration, text))
@@ -67,11 +65,6 @@ class AgentRuntime private constructor(context: Context) {
         voiceStatusListener?.invoke(message)
     }
 
-    internal fun testVoice() {
-        feedback.announceIfQuiet(FeedbackEvent("assistant:voice-test", Priority.INFO,
-            if (profile.language.startsWith("hi")) "नमस्ते, मैं आपका गाइड असिस्टेंट हूँ।"
-            else "Hello, I am your Guide Agent.", 0f, Haptic.NONE), speech)
-    }
 
     fun playTouchCue(cue: Haptic): Boolean {
         if (profile.assistantInput != AssistantInput.HAPTIC_FIRST) return false

@@ -10,23 +10,23 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import java.io.IOException
 
 /** One explicit microphone session, reused for assistant requests and continuous live captions. */
 internal class ElevenLabsVoiceInput(
     context: Context,
-    private val api: ElevenLabsApi,
-    private val credentials: ElevenLabsCredentials
+    private val api: ElevenLabsApi
 ) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var session: Session? = null
     val active: Boolean get() = session != null
-
-    fun isAvailable(): Boolean = credentials.hasKey()
 
     fun start(
         language: String?,
@@ -36,20 +36,15 @@ internal class ElevenLabsVoiceInput(
         failure: (String) -> Unit
     ) {
         if (active) return
-        val key = credentials.readKey()
-        if (key == null) {
-            failure("Add your ElevenLabs API key in Modes & settings.")
-            return
-        }
         if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             failure("Microphone permission is required.")
             return
         }
         val next = Session(status, partial, committed, failure)
         session = next
-        status("Connecting to ElevenLabs…")
+        status("Connecting to the voice service…")
         try {
-            next.socket = api.transcribe(key, language, next)
+            next.connect(language)
             main.postDelayed(next.connectionTimeout, 15_000)
         } catch (_: RuntimeException) {
             next.fail("Could not start ElevenLabs transcription.")
@@ -68,12 +63,49 @@ internal class ElevenLabsVoiceInput(
         private val committed: (String) -> Unit,
         private val failure: (String) -> Unit
     ) : WebSocketListener() {
-        @Volatile var socket: WebSocket? = null
+        private var socket: WebSocket? = null
+        private var tokenCall: Call? = null
+        private val connectionLock = Any()
         @Volatile private var closed = false
         private val recorderLock = Any()
         private var recorder: AudioRecord? = null
         private var started = false
         val connectionTimeout = Runnable { fail("ElevenLabs connection timed out.") }
+
+        fun connect(language: String?) {
+            val call = api.scribeToken()
+            synchronized(connectionLock) {
+                if (closed) return
+                tokenCall = call
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    fail(ElevenLabsApi.errorMessage(null))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val token = response.use {
+                            if (!it.isSuccessful) {
+                                fail(ElevenLabsApi.errorMessage(it.code))
+                                return
+                            }
+                            JSONObject(it.body?.string().orEmpty()).optString("token")
+                        }
+                        if (token.isBlank()) {
+                            fail("Voice service did not start a transcription session.")
+                            return
+                        }
+                        synchronized(connectionLock) {
+                            if (closed) return
+                            socket = api.transcribe(token, language, this@Session)
+                        }
+                    } catch (_: Exception) {
+                        fail(ElevenLabsApi.errorMessage(null))
+                    }
+                }
+            })
+        }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             val message = try { JSONObject(text) } catch (_: Exception) { return }
@@ -173,7 +205,10 @@ internal class ElevenLabsVoiceInput(
         fun close() {
             closed = true
             main.removeCallbacks(connectionTimeout)
-            socket?.cancel()
+            synchronized(connectionLock) {
+                tokenCall?.cancel()
+                socket?.cancel()
+            }
             synchronized(recorderLock) { runCatching { recorder?.stop() } }
         }
     }

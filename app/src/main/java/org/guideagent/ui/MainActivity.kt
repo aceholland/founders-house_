@@ -11,17 +11,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.WindowInsets
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -75,7 +72,6 @@ class MainActivity : Activity() {
     private lateinit var largeTextCheck: CheckBox
     private lateinit var historyCheck: CheckBox
     private lateinit var historyStatus: TextView
-    private lateinit var voiceSettingsStatus: TextView
     private lateinit var inputSpinner: Spinner
     private lateinit var sensitivitySlider: SeekBar
     private val modeButtons = mutableMapOf<Mode, Button>()
@@ -88,7 +84,6 @@ class MainActivity : Activity() {
     private var captionsActive = false
     private var currentAlert: FeedbackEvent? = null
     private var suggestedMode: Mode? = null
-    private var voiceAvailable = false
     private var voiceStarting = false
     private var soundPausedForVoice = false
     private var voiceGeneration = 0
@@ -234,8 +229,7 @@ class MainActivity : Activity() {
         router = ModeRouter(if (runtime.controlActive) Mode.CONTROL else Mode.IDLE,
             runtime.feedback, start = ::startMode, stop = ::stopMode, changed = ::showMode)
         matcher = SemanticModeMatcher(this)
-        voiceInput = ElevenLabsVoiceInput(this, runtime.voiceApi, runtime.voiceCredentials)
-        voiceAvailable = voiceInput.isAvailable()
+        voiceInput = ElevenLabsVoiceInput(this, runtime.voiceApi)
 
         assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, ::onCaptionTap, !compactLayout,
             runtime::playTouchCue, runtime.hasVibrator()) {
@@ -268,10 +262,7 @@ class MainActivity : Activity() {
         runtime.assistant.storageListener = {
             main.post { if (!isDestroyed) updateHistoryStatus() }
         }
-        runtime.voiceStatusListener = { status ->
-            voiceSettingsStatus.text = status
-            updateVoiceUi()
-        }
+        runtime.voiceStatusListener = { updateVoiceUi() }
         runtime.text.listener = { event ->
             currentAlert = event
             renderAlert()
@@ -379,32 +370,8 @@ class MainActivity : Activity() {
         speechCheck.setOnCheckedChangeListener(channelListener)
         vibrationCheck.setOnCheckedChangeListener(channelListener)
         largeTextCheck.setOnCheckedChangeListener(channelListener)
-        feedbackCard.addView(ui.label("Speech requires an ElevenLabs key and internet. Large text and vibration work locally, including on urgent alerts.", 16, ui.secondary))
+        feedbackCard.addView(ui.label("Speech uses the Guide Agent voice service and requires internet. Large text and vibration work locally, including on urgent alerts.", 16, ui.secondary))
         ui.addBlock(controls, feedbackCard)
-        ui.addBlock(controls, ui.card().apply {
-            addView(ui.label("ElevenLabs voice", 21, ui.primary, true))
-            voiceSettingsStatus = ui.label(runtime.voiceStatus, 16, ui.secondary)
-            addView(voiceSettingsStatus)
-            addView(ui.label("Use your personal API key for spoken assistance, voice requests and live captions. Audio and text sent to ElevenLabs are subject to its privacy terms.", 16, ui.secondary))
-            addView(ui.button("Set or replace API key", true, ::editVoiceKey))
-            addView(ui.button("Test ElevenLabs voice", false) {
-                when {
-                    !runtime.voiceCredentials.hasKey() -> runtime.updateVoiceStatus("Add your ElevenLabs API key first.")
-                    !runtime.profile.speech -> runtime.updateVoiceStatus("Enable speech above to test the voice.")
-                    runtime.feedback.current != null -> runtime.updateVoiceStatus("Wait until the current sensor alert ends.")
-                    else -> {
-                        runtime.updateVoiceStatus("Testing ElevenLabs voice…")
-                        runtime.testVoice()
-                    }
-                }
-            })
-            addView(ui.button("Remove API key", false) {
-                runtime.stopSpeech()
-                val cleared = runtime.voiceCredentials.clear()
-                voiceAvailable = voiceInput.isAvailable()
-                runtime.updateVoiceStatus(if (cleared) "ElevenLabs key removed." else "Could not remove the key completely.")
-            })
-        })
         val sensitivityCard = ui.card()
         sensitivitySlider = addSlider(sensitivityCard, "Guide and sound sensitivity", 100,
             (runtime.profile.sensitivity * 100).roundToInt(), { "$it%" }) {
@@ -777,43 +744,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun editVoiceKey() {
-        val input = EditText(this).apply {
-            hint = "ElevenLabs API key"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            isSingleLine = true
-            isSaveEnabled = false
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        }
-        val body = ui.column().apply {
-            setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0)
-            addView(ui.label("Enter a personal key with Text to Speech and Speech to Text access. It is encrypted on this phone and sent only to ElevenLabs over HTTPS.", 16, ui.secondary))
-            addView(input)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("ElevenLabs API key")
-            .setView(body)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save key", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if (!runtime.voiceCredentials.save(input.text.toString())) {
-                    input.error = "Enter a valid key without spaces."
-                    return@setOnClickListener
-                }
-                runtime.stopSpeech()
-                voiceAvailable = voiceInput.isAvailable()
-                runtime.updateVoiceStatus("ElevenLabs key saved. Test the voice to verify access.")
-                input.text.clear()
-                dialog.dismiss()
-            }
-        }
-        dialog.setOnDismissListener { input.text.clear() }
-        dialog.show()
-    }
-
     private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized &&
         (voiceStarting || (voiceInput.active && !captionsActive))
 
@@ -824,14 +754,6 @@ class MainActivity : Activity() {
             return
         }
         runtime.assistant.endRequest()
-        voiceAvailable = voiceInput.isAvailable()
-        if (!voiceAvailable) {
-            updateVoiceUi()
-            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
-            assistantReply(phrase("Add your ElevenLabs API key in Modes & settings to use voice requests.",
-                "आवाज़ के अनुरोधों के लिए सेटिंग्स में ElevenLabs API key जोड़ें।"), speak = false)
-            return
-        }
         stopCaptions()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), VOICE_PERMISSION)
@@ -907,7 +829,6 @@ class MainActivity : Activity() {
     private fun updateVoiceUi() {
         if (!::assistantPanel.isInitialized || !::router.isInitialized || voiceInProgress()) return
         val message = when {
-            !voiceAvailable -> "Add your ElevenLabs API key in Modes & settings for voice and live captions."
             captionsActive -> "A voice request stops live captions before using your microphone."
             router.mode == Mode.SOUND -> "Speaking a request briefly pauses sound monitoring. Type for uninterrupted monitoring."
             else -> "Voice uses ElevenLabs and requires internet. ${runtime.voiceStatus}"
@@ -924,10 +845,6 @@ class MainActivity : Activity() {
         assistantPanel.hideKeyboard()
         assistantPanel.showCaptions()
         if (captionsActive) return
-        if (!voiceInput.isAvailable()) {
-            assistantPanel.captions.active(false, "Add your ElevenLabs API key in Modes & settings.")
-            return
-        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), CAPTION_PERMISSION)
         } else beginCaptions()
@@ -1059,7 +976,6 @@ class MainActivity : Activity() {
         super.onResume()
         resumed = true
         if (::voiceInput.isInitialized) {
-            voiceAvailable = voiceInput.isAvailable()
             updateVoiceUi()
         }
         pendingStart?.let { request -> pendingStart = null; activateMode(request) }

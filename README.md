@@ -30,14 +30,38 @@ For Guide mode, prepare a phone on the [ARCore-supported device list](https://de
 
 The exact demo sequence is in [docs/demo_script.md](docs/demo_script.md).
 
-## Set up ElevenLabs
+## Developer setup for the voice backend
 
-1. Create or select a personal API key in the [ElevenLabs dashboard](https://elevenlabs.io/app/settings/api-keys), with Text to Speech and Speech to Text permissions.
-2. Open Guide Agent and go to **Modes & settings → ElevenLabs voice → Set or replace API key**.
-3. Paste the key in that password field and choose **Save key**. Enable Speech above it and tap **Test ElevenLabs voice** while connected to the internet.
-4. Use **Speak a request** from the Assistant for voice commands, or **Start live captions** for continuous transcription of nearby conversations. The live caption controls include Stop and Clear.
+The app is ready to use speech and captions after the developer configures the server; there are no API-key fields in the Android UI.
 
-The personal key is encrypted with Android Keystore in private app storage. It is never included in source code or the APK. Remove or replace it from the same settings panel. This prototype uses the device owner's personal credential directly with ElevenLabs. A distributed product using a shared service account needs a backend that holds the key and issues short-lived transcription tokens.
+1. Create a key in the [ElevenLabs dashboard](https://elevenlabs.io/app/settings/api-keys) with Text to Speech and Speech to Text permissions.
+2. Copy `backend/.env.example` to `backend/.env` and paste the key after `ELEVENLABS_API_KEY=`. This file is ignored by Git.
+3. With Node.js 22 or newer, run the backend from its directory.
+
+```powershell
+cd backend
+npm.cmd start
+```
+
+4. Connect an Android phone or emulator to ADB and run this once per connection, then install and open the debug APK.
+
+```powershell
+adb reverse tcp:8787 tcp:8787
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Run the ADB commands from the repository root. The debug app connects to `http://127.0.0.1:8787/` through the USB/ADB tunnel. Voice output and captions require no setup by the app user. From the Assistant, use **Speak a request** or **Start live captions**.
+
+The backend streams TTS audio and creates one-use Scribe session tokens. The permanent ElevenLabs key exists only on the server. For a deployed app, place the backend behind an authenticated, rate-limited HTTPS service and set its URL at build time using `-PvoiceBackendUrl=https://your-service.example/`. The local development server listens only on loopback; the debug app permits HTTP only to the loopback address.
+
+Run the backend tests in `backend/`:
+
+```powershell
+npm.cmd test
+npm.cmd run test:live
+```
+
+The first command mocks provider responses. The live test consumes a small amount of ElevenLabs usage to check real English and Hindi speech, a Scribe session token and transcription of generated speech. Tests do not print the API key or session token.
 
 All spoken app feedback uses streaming ElevenLabs Flash v2.5 synthesis. Voice input and captions use Scribe v2 Realtime. The app sends alert or reply text for synthesis and streams microphone audio during explicit voice or caption sessions. ElevenLabs processes that data under its [privacy policy](https://elevenlabs.io/privacy-policy). The app does not save raw microphone audio or live captions to disk. API usage may incur charges. Voice and captions require connectivity; use text and/or vibration for the airplane-mode sensor demo and retain local feedback channels for urgent alerts.
 
@@ -101,7 +125,7 @@ The guide uses Google Play Services for AR, which is provided by Google and gove
 app/src/main/java/org/guideagent/
   core/                 ModeRouter, ProfileStore, AgentDatabase, personalization, FeedbackEngine, output adapters
   assistant/            AssistantBackend, SQLite history, commands, semantic suggestions
-  voice/                ElevenLabs HTTPS speech, WebSocket transcription and encrypted key storage
+  voice/                Voice backend client, ElevenLabs WebSocket transcription and speech playback
   modules/guide/        ARCore camera/depth, detector, risk and shield
   modules/sound/        YAMNet microphone inference and alert gating
   modules/control/      Head camera, face tracker, gesture gates and accessibility
@@ -109,6 +133,7 @@ app/src/main/java/org/guideagent/
 app/src/main/assets/    Pinned model files and attribution
 app/src/test/           Unit tests
 docs/                   Decisions, third-party provenance and demo script
+backend/                Node.js voice proxy, developer configuration and tests
 upstream/               Local reference checkouts (ignored by Git)
 ```
 
@@ -116,7 +141,7 @@ The event and output interfaces are extension points for future modules and feed
 
 ## Verification and limitations
 
-- Build and unit tests can be run with the Gradle command above. The ElevenLabs integration requires a configured personal key and live-device acceptance testing.
+- Build and unit tests can be run with the Gradle command above. The ElevenLabs integration requires a configured backend and live-device acceptance testing.
 - This revision's live UI smoke test is pending. The official Android emulator system image download failed due to a connection error, and no ADB-connected phone was available.
 - Calculated text contrast for the new palette is 14.79:1 for ink on ivory, at least 5.20:1 for secondary text on the main pastel action cards, 7.51:1 for amber warning text and 7.10:1 for red danger text. Phone rendering, TalkBack navigation and enlarged-text layouts still need live testing.
 - The APK's minSdk is 26 and four model binaries are included. The build verifies all model hashes. The unit test suite covers priority preemption, touch-cue interruption, highest-risk selection, sound confirmation/expiry, guide risk and shield decisions, gesture hold/release, exclusive mode routing, personalized defaults, local request routing and history behavior, command interpretation and confirmation thresholds.

@@ -3,7 +3,7 @@
 ## Preparation
 
 1. Use an Android 8.0+ phone with front/rear camera, microphone and vibrator. For Guide mode, verify its model is listed as Depth API supported on the [ARCore device list](https://developers.google.com/ar/devices). Install or update Google Play Services for AR while online.
-2. Obtain a personal ElevenLabs API key with Text to Speech and Speech to Text permissions. Set it in the app using the README instructions after installation. Keep internet enabled for the voice and caption acceptance tests.
+2. Configure the developer's ElevenLabs key in `backend/.env`, start the voice server and configure ADB reverse using the README. Keep internet enabled for the voice and caption acceptance tests.
 3. Build the APK using the README. Transfer it over USB or install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`; if sideloading, Android may require user approval.
 4. Prepare a safe, stationary indoor demonstration space, a sighted spotter, a cane, a chair and an object of known distance. Use the provided CC0 [siren](demo_audio/siren.wav) and [horn](demo_audio/horn.wav) files on a separate speaker or phone. Prepare local examples of a smoke alarm, doorbell and knock as well. Play audio at comfortable levels.
 5. In Android Settings, enable Guide Agent hands-free control under Accessibility. On Android versions that restrict sideloaded accessibility services, use the app-info Restricted settings option if needed. Read the service description before enabling.
@@ -22,7 +22,7 @@
 2. Ask “What is the current alert?” or “Repeat alert” with a live mode selected. Verify the answer reflects its current detection or sensor readiness. Verify an active warning or danger takes priority over ordinary assistant speech.
 3. Ask “Set sensitivity to 75 percent”, then open **Modes & settings** and check the slider. Ask “Personalize my assistant” to edit your selected assistance needs. Change them and return to the assistant to check that recommendations change.
 4. Try an unfamiliar paraphrase such as “I want to know if someone is ringing my doorbell”. If a model suggestion appears, confirm the tool with its button or “Yes”. Check that the suggestion itself has not started a sensor. Try “Don't start Guide mode” and verify the sensor mode does not change.
-5. In Modes & settings, enter the personal ElevenLabs key, enable Speech and tap **Test ElevenLabs voice**. In Assistant, tap **Speak a request**, allow the microphone, say “Stop everything”, and confirm the transcript and spoken reply. Try a Hindi command after switching language. While Sound mode is running, a voice request briefly pauses monitoring and resumes it when the request finishes. Use text to keep sound monitoring continuous.
+5. Enable Speech in the app's feedback settings. In Assistant, tap **Speak a request**, allow the microphone, say “Stop everything”, and confirm the transcript and spoken reply. The app should work without any API-key prompt. Try a Hindi command after switching language. While Sound mode is running, a voice request briefly pauses monitoring and resumes it when the request finishes. Use text to keep sound monitoring continuous.
 
 ### Live captions and connectivity
 
@@ -31,7 +31,7 @@
 3. Start Sound, then start live captions. Confirm Sound stops; start Sound again and verify captions stop. Background the app during transcription and verify the microphone is released.
 4. Turn on airplane mode and switch off Wi-Fi. Verify spoken output and captions report unavailable, while Guide, Sound, Control, typed requests, large text and vibration remain usable. Restore connectivity before checking spoken sensor feedback below.
 5. In a safe stationary Guide test with a spotter, create an alert while assistant speech is playing. Verify the local STOP text and vibration take priority and stale speech is interrupted. Measure cloud speech latency separately from local alert latency.
-6. Remove the key in Modes & settings. Verify both voice features prompt for setup. Replace it to continue testing.
+6. Stop the local voice backend and verify both voice features report that the service is unavailable, then restart it and confirm they recover without app-user configuration.
 
 ### Local database and request history
 

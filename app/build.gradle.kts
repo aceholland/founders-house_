@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -6,6 +7,16 @@ plugins {
 }
 providers.gradleProperty("guideAgentBuildDir").orNull?.let {
     layout.buildDirectory.set(file(it))
+}
+val voiceBackendUrl = providers.gradleProperty("voiceBackendUrl")
+    .orElse("http://127.0.0.1:8787/").get()
+val backendUri = URI(voiceBackendUrl)
+require(backendUri.host != null && (backendUri.scheme == "https" ||
+    backendUri.scheme == "http" && backendUri.host == "127.0.0.1")) {
+    "voiceBackendUrl must use HTTPS or the local debug loopback address"
+}
+require(backendUri.rawUserInfo == null && backendUri.rawQuery == null && backendUri.rawFragment == null) {
+    "voiceBackendUrl must be a server base URL without credentials, query or fragment"
 }
 android {
     namespace = "org.guideagent"
@@ -16,7 +27,9 @@ android {
         targetSdk = 34
         versionCode = 5
         versionName = "0.5.0"
+        buildConfigField("String", "VOICE_BACKEND_URL", "\"$voiceBackendUrl\"")
     }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

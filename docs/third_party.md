@@ -13,7 +13,7 @@ The user's build document supplied repository names as plain text. The demo-tier
 | Kotlin Android plugin 2.1.21, Android Gradle Plugin 8.9.2, Gradle 8.11.1, JUnit 4.13.2 | Kotlin, AGP and Gradle Apache-2.0; JUnit EPL-1.0 | Build tools and local JVM tests. No JUnit test code is packaged in the APK. |
 | [OkHttp](https://github.com/square/okhttp) 4.12.0 | Apache-2.0 | HTTPS streaming and WebSocket transport for the ElevenLabs API. |
 
-[ElevenLabs](https://elevenlabs.io/docs/overview/models) is an external speech service used with the device owner's API key. Voice requests and captions send microphone audio to Scribe; spoken feedback sends text for synthesis. Voice models are hosted by ElevenLabs and are not bundled.
+[ElevenLabs](https://elevenlabs.io/docs/overview/models) is an external speech service authenticated by the developer's server-side key. Voice requests and captions send microphone audio to Scribe using one-use tokens; spoken feedback sends text to the voice backend for synthesis. Voice models are hosted by ElevenLabs and are not bundled.
 
 ## Packaged models
 

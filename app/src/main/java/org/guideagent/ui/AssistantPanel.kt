@@ -14,18 +14,25 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import org.guideagent.R
 import org.guideagent.assistant.AssistantLanguage
+import org.guideagent.assistant.AssistantMessage
+import org.guideagent.assistant.MessageRole
+import org.guideagent.assistant.RECENT_MESSAGE_LIMIT
+import org.guideagent.assistant.RequestSource
 import org.guideagent.core.AssistancePersonalization
 import org.guideagent.core.AssistanceNeed
 import org.guideagent.core.AssistantInput
+import org.guideagent.core.Haptic
 import org.guideagent.core.Profile
 
-/** Bounded, in-memory assistant conversation with a persistent accessible composer. */
+/** Bounded conversation view backed by the local assistant and its accessible composer. */
 internal class AssistantPanel(
     private val context: Context,
     private val ui: GuideUi,
-    private val onSend: (String) -> Unit,
+    private val onSend: (String, RequestSource) -> Unit,
     onVoice: () -> Unit,
-    pinComposer: Boolean,
+    private val pinComposer: Boolean,
+    onTouchCue: (Haptic) -> Boolean,
+    hasVibrator: Boolean,
     onPersonalize: () -> Unit
 ) {
     val view = ui.column()
@@ -38,6 +45,7 @@ internal class AssistantPanel(
         setPadding(0, ui.dp(2), 0, ui.dp(2))
     }
     private val recommendations = ui.column()
+    private val tactile = TactilePanel(context, ui, onSend, onTouchCue, hasVibrator)
     private val messages = ui.column()
     private val busy = ui.label("", 16, ui.secondary).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -82,8 +90,11 @@ internal class AssistantPanel(
     private var lastInput: AssistantInput? = null
     private var activeAction: Button? = null
     private var listening = false
+    private var lastSource: RequestSource? = null
 
     init {
+        tactile.view.visibility = View.GONE
+        ui.addBlock(content, tactile.view, gap = 4)
         val hero = ui.heroCard().apply {
             setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12))
             addView(ui.label("How can I help?", 32, ui.primary, true).apply {
@@ -115,6 +126,11 @@ internal class AssistantPanel(
     }
 
     fun updateProfile(profile: Profile) {
+        val hapticFirst = profile.assistantInput == AssistantInput.HAPTIC_FIRST
+        val resetSelection = hapticFirst &&
+            (lastInput != AssistantInput.HAPTIC_FIRST || profile.assistanceNeeds != lastNeeds)
+        tactile.view.visibility = if (hapticFirst) View.VISIBLE else View.GONE
+        tactile.updateProfile(profile, resetSelection)
         if (profile.assistanceNeeds != lastNeeds || profile.language != lastLanguage) {
             lastNeeds = profile.assistanceNeeds.toSet()
             lastLanguage = profile.language
@@ -123,7 +139,9 @@ internal class AssistantPanel(
             recommendations.removeAllViews()
             AssistancePersonalization.recommendedModes(profile).forEach { mode ->
                 val prompt = AssistantLanguage.prompt(profile, mode)
-                recommendations.addView(ui.toolButton(mode, prompt, ui.modeDetail(mode)) { onSend(prompt) })
+                recommendations.addView(ui.toolButton(mode, prompt, ui.modeDetail(mode)) {
+                    onSend(prompt, RequestSource.SUGGESTION)
+                })
             }
         }
         if (profile.assistantInput != lastInput) {
@@ -141,6 +159,15 @@ internal class AssistantPanel(
                 composer.addView(voiceButton)
             }
             composer.addView(voiceNote)
+            if (pinComposer) {
+                (composer.parent as? ViewGroup)?.removeView(composer)
+                if (hapticFirst) ui.addBlock(content, composer, gap = 6)
+                else view.addView(composer, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+            if (hapticFirst) {
+                lastSource = RequestSource.TACTILE
+                scroll.post { scroll.scrollTo(0, 0) }
+            }
         }
     }
 
@@ -167,7 +194,10 @@ internal class AssistantPanel(
         busy.visibility = if (interpreting) View.VISIBLE else View.GONE
     }
 
-    fun addUserMessage(text: String) = appendMessage("You", text, true)
+    fun addUserMessage(text: String, source: RequestSource) {
+        lastSource = source
+        appendMessage("You", text, true)
+    }
 
     fun addReply(text: String, actionLabel: String? = null, action: (() -> Unit)? = null) {
         val bubble = appendMessage("Guide Agent", text, false)
@@ -180,6 +210,22 @@ internal class AssistantPanel(
         scrollToLatest()
     }
 
+    fun restoreMessages(history: List<AssistantMessage>) {
+        history.takeLast(RECENT_MESSAGE_LIMIT).forEach { message ->
+            val fromUser = message.role == MessageRole.USER
+            appendMessage(if (fromUser) "You" else "Guide Agent", message.text, fromUser, live = false)
+        }
+    }
+
+    fun clearMessages() {
+        clearAction()
+        messages.removeAllViews()
+    }
+
+    fun showTouchControls() {
+        if (lastInput == AssistantInput.HAPTIC_FIRST) scroll.post { scroll.scrollTo(0, 0) }
+    }
+
     fun clearAction() {
         activeAction?.let { (it.parent as? ViewGroup)?.removeView(it) }
         activeAction = null
@@ -190,7 +236,7 @@ internal class AssistantPanel(
         if (request.isEmpty()) return
         input.text.clear()
         hideKeyboard()
-        onSend(request)
+        onSend(request, RequestSource.TEXT)
     }
 
     fun hideKeyboard() {
@@ -198,25 +244,27 @@ internal class AssistantPanel(
         input.clearFocus()
     }
 
-    private fun appendMessage(sender: String, message: String, fromUser: Boolean): LinearLayout {
+    private fun appendMessage(sender: String, message: String, fromUser: Boolean,
+                              live: Boolean = true): LinearLayout {
         val bubble = ui.column().apply {
             background = ui.surface(if (fromUser) ui.roseLight else ui.panel, ui.divider, radius = 20)
             setPadding(ui.dp(15), ui.dp(10), ui.dp(15), ui.dp(10))
             addView(ui.label(sender, 15, if (fromUser) ui.primary else ui.accent))
             addView(ui.label(message, 19, ui.primary).apply {
-                if (!fromUser) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                if (!fromUser && live) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             })
         }
-        if (messages.childCount >= 16) messages.removeViewAt(0)
+        if (messages.childCount >= RECENT_MESSAGE_LIMIT) messages.removeViewAt(0)
         messages.addView(bubble, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = ui.dp(9)
             if (fromUser) marginStart = ui.dp(22) else marginEnd = ui.dp(22)
         })
-        scrollToLatest()
+        if (live) scrollToLatest()
         return bubble
     }
 
     private fun scrollToLatest() {
+        if (lastInput == AssistantInput.HAPTIC_FIRST && lastSource == RequestSource.TACTILE) return
         scroll.post { scroll.smoothScrollTo(0, content.height) }
     }
 }

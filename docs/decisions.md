@@ -2,10 +2,15 @@
 
 ## Personalized assistant
 
-- Explicit multi-select assistance preferences are used for personalization. A profile may include vision, hearing, and hands-free assistance together. Suggested channel and input defaults are optional, and the user can edit their preferred outputs, input mode, sensitivity and gestures. Every tool remains accessible from the assistant or the direct mode controls.
+- Explicit multi-select assistance preferences are used for personalization. A profile may include vision, hearing, and hands-free assistance together. Vision suggests voice-first interaction, hearing suggests text-first interaction, and combined vision/hearing suggests vibration-first feedback with a touch menu. Suggested defaults are optional, and the user can edit their preferred outputs, input mode, sensitivity and gestures. Every tool is accessible from the assistant or the direct mode controls.
 - A compact MediaPipe Universal Sentence Encoder text model runs only when an unfamiliar English request needs a suggestion. Direct commands cover mode selection, stop, status, assistance choices, settings, feedback and sensitivity. Suggestions require an explicit confirmation when the model finds a sufficiently separated similarity match. This keeps sensor activation under user control, including when a request is ambiguous or negated.
-- The assistant shares the same speech adapter as the original feedback engine. A sensor alert takes priority over assistant speech. Status replies read the current alert and module status. Conversation text is bounded to the active in-memory session, with support preferences stored locally.
+- The assistant shares the speech and vibration adapters of the feedback engine. Sensor alerts take priority over assistant speech and touch-menu cues. Status replies read the current alert and module status. Touch cues have their own short two-pulse introduction, followed by a mode or attention cue. These cues convey specific commands and status information and require device and user testing.
 - Voice input uses Android 12+ [on-device SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer). It opens the microphone only for a user-initiated utterance. Language packs must already be installed. Sound monitoring pauses during that explicit voice request and resumes when processing finishes; text interaction is available during Sound mode. The minimum supported Android version remains API 26 for text, settings, and the existing tools.
+
+## Local backend and data
+
+- `AssistantBackend` is the common request entry point for voice transcripts, text, recommended actions and tactile commands. It normalizes requests, uses the existing interpreter, and records request/reply text. The Activity passes interpreted commands to the shared mode router and preserves Android permission and lifecycle handling.
+- Android's built-in SQLite database stores the single local profile and the latest 32 conversation messages. The initial open migrates existing Android preference values. Conversation writes are serialized on a background executor, and the user can disable new history entries and delete saved history. The sensor pipelines and danger feedback continue in memory. Database history is limited to conversation text and request metadata.
 
 ## Guide depth
 

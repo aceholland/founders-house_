@@ -3,7 +3,8 @@ package org.guideagent.core
 enum class Priority { INFO, WARNING, DANGER }
 
 enum class Haptic {
-    NONE, DISTANT, NEAR, VERY_NEAR, STOP, SIREN, HORN, ALARM, DOORBELL, KNOCK, ACTION;
+    NONE, DISTANT, NEAR, VERY_NEAR, STOP, SIREN, HORN, ALARM, DOORBELL, KNOCK, ACTION,
+    TOUCH_GUIDE, TOUCH_SOUND, TOUCH_CONTROL, TOUCH_PAUSED, TOUCH_ATTENTION;
 
     fun timings(): LongArray = when (this) {
         NONE -> longArrayOf()
@@ -17,6 +18,21 @@ enum class Haptic {
         DOORBELL -> longArrayOf(0, 250, 180, 100)
         KNOCK -> longArrayOf(0, 70, 100, 70, 100, 70)
         ACTION -> longArrayOf(0, 70)
+        // Menu cues start with two very short pulses and a pause, unlike sensor alert signatures.
+        TOUCH_GUIDE -> longArrayOf(0, 50, 50, 50, 250, 140)
+        TOUCH_SOUND -> longArrayOf(0, 50, 50, 50, 250, 140, 100, 140)
+        TOUCH_CONTROL -> longArrayOf(0, 50, 50, 50, 250, 140, 100, 140, 100, 140)
+        TOUCH_PAUSED -> longArrayOf(0, 50, 50, 50, 250, 500)
+        TOUCH_ATTENTION -> longArrayOf(0, 50, 50, 50, 250, 300, 120, 300)
+    }
+
+    companion object {
+        fun modeCue(mode: Mode): Haptic = when (mode) {
+            Mode.GUIDE -> TOUCH_GUIDE
+            Mode.SOUND -> TOUCH_SOUND
+            Mode.CONTROL -> TOUCH_CONTROL
+            Mode.IDLE -> TOUCH_PAUSED
+        }
     }
 }
 
@@ -49,11 +65,11 @@ class FeedbackEngine(private val outputs: List<FeedbackOutput>) {
 
     fun clear(source: String) = replace(source, emptyList())
 
-    /** User-initiated conversation is never queued over an active sensor alert. */
-    fun announceIfQuiet(event: FeedbackEvent, speech: FeedbackOutput): Boolean {
-        require(event.priority == Priority.INFO && event.haptic == Haptic.NONE)
+    /** User-initiated speech and touch cues wait for a quiet sensor state. */
+    fun announceIfQuiet(event: FeedbackEvent, output: FeedbackOutput): Boolean {
+        require(event.priority == Priority.INFO)
         if (current != null) return false
-        speech.show(event, false)
+        output.show(event, false)
         return true
     }
 

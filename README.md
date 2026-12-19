@@ -1,6 +1,6 @@
 # Guide Agent
 
-Guide Agent is an experimental, personalized offline AI assistant for blind, deaf and motor-impaired users. A single assistant accepts voice and text requests and connects them to three trained-model tools through a shared, quiet-by-default feedback engine. It is designed to complement a cane or guide dog.
+Guide Agent is an experimental, personalized offline AI assistant for blind, deaf, deafblind and motor-impaired users. A single assistant accepts voice, text and touch-control requests and connects them to three trained-model tools through a shared, quiet-by-default feedback engine. It is designed to complement a cane or guide dog.
 
 ## Build and install
 
@@ -36,18 +36,36 @@ On first run, select any combination of the assistance needs that fit you. You c
 
 | Assistance need | Suggested interaction and tools |
 | --- | --- |
-| Vision | Guide requests first, with voice-first interaction, speech, vibration and large text. |
-| Hearing | Sound-monitoring requests first, with text-first interaction, vibration and large text. Speech is optional. |
+| Vision (blind or low vision) | Guide requests first, with voice-first interaction, speech, vibration and large text. |
+| Hearing (deaf or hard of hearing) | Sound-monitoring requests first, with text-first interaction, vibration and large text. Speech is optional. |
+| Vision + hearing (deafblind) | Touch-and-vibration-first interaction. A dedicated touch menu offers tool selection, start, repeat alert and stop. Recommended feedback is vibration, with Guide and Sound suggested. Speech and large text can be enabled if useful. |
 | Mobility | Hands-free Control requests first, with voice-first interaction and editable gesture actions. |
-| Multiple needs | Combined recommendations. Selecting Hearing suggests text-first interaction and visual/haptic output. All three tools and independent feedback controls remain available. |
+| Multiple needs | Combined recommendations. Vision and Hearing together suggest the touch menu. Adding Mobility includes Control in the recommendations. All three tools and independent feedback controls are available. |
 
 Examples of requests include “Check obstacles ahead”, “Listen for vehicle horns”, “Start hands-free control”, “What's the current alert?”, “Set sensitivity to 75 percent”, “Personalize my assistant” and “Stop everything”. A compact Universal Sentence Encoder model runs locally to suggest tools for less familiar English requests. Explicit commands take the direct route; a model-suggested mode requires confirmation. Responses describe current module status and current alerts. Core Hindi phrases are also supported.
 
-The assistant speaks through the original feedback adapter when no sensor alert is active, and urgent alerts interrupt assistant speech. The conversation stays in a bounded in-memory session. Personalization choices are saved only in local preferences. Voice recording is started by an explicit request. In Sound mode a voice request temporarily pauses sound monitoring while the microphone is occupied, then resumes it; text and suggested actions allow uninterrupted monitoring.
+The assistant speaks through the original feedback adapter when no sensor alert is active, and urgent alerts interrupt assistant speech and menu vibrations. Voice recording is started by an explicit request. In Sound mode a voice request temporarily pauses sound monitoring while the microphone is occupied, then resumes it; text and touch controls allow uninterrupted monitoring.
+
+In touch-and-vibration-first interaction, the assistant presents the touch menu before its conversational interface. The menu distinguishes choices using two very short pulses, a pause, and one, two or three pulses for Guide, Sound and Control. A long pulse after the same introduction indicates paused assistance; two longer pulses indicate attention is needed. A separate Repeat alert action replays the current sensor vibration or indicates the active mode. Menu cues yield to any current sensor alert. A mode-selection cue identifies the selected tool. Sensor readiness and reliable hazard detection require the device checks below.
+
+## Connected local backend and database
+
+```text
+Android interface (voice, text, touch)
+    -> AssistantBackend (validate, interpret, record the request)
+    -> ModeRouter -> Guide / Sound / Control
+    -> FeedbackEngine -> speech, vibration, large on-screen alerts
+
+ProfileStore and assistant history -> private SQLite database
+```
+
+The app runs the backend and AI inference on the phone. The SQLite database `guide_agent.db` contains one editable local profile and a bounded conversation history. It is opened in the app's private storage. The `profile` table stores assistance needs, preferred interaction, language, feedback choices, sensitivity, gesture settings and first-run state. Existing Android preference data is migrated on the first database open.
+
+The `assistant_messages` table stores up to 32 recent request/reply messages, their role, request association, input source and timestamp. The assistant restores these messages when the app is reopened. Existing history is displayed as conversation text and requires a fresh request to activate any tool. History writes run on a dedicated background executor. Under **Modes & settings**, turn off saving new requests or clear stored and on-screen conversation history. Camera frames, microphone recordings and raw inference data stay in temporary memory. Personalization and history work in airplane mode.
 
 ## Interface
 
-Version 0.3.0 uses a warm ivory canvas, dark ink typography, rose interaction accents and rounded cards. Guide, Sound and Control have yellow, blue and sage-green cards respectively. The two labeled navigation buttons provide direct access to the assistant and Modes & settings. Warning and danger alerts use explicit priority labels with deep amber and red text while the stop action stays visible. Personalization uses the same color and layout system.
+Version 0.4.0 uses a warm ivory canvas, dark ink typography, rose interaction accents and rounded cards. Guide, Sound and Control have yellow, blue and sage-green cards respectively. The two labeled navigation buttons provide direct access to the assistant and Modes & settings. Warning and danger alerts use explicit priority labels with deep amber and red text while the stop action stays visible. Personalization and the touch menu use the same color and layout system.
 
 The theme uses native Android controls, scalable text, descriptive icons and labels, and touch targets at least 48 dp high. At enlarged system text sizes or on shorter screens, the assistant's request composer scrolls with its content to preserve space for the live alert. The palette lives in `app/src/main/res/values/colors.xml`.
 
@@ -58,8 +76,8 @@ The theme uses native Android controls, scalable text, descriptive icons and lab
 | Guide | EfficientDet Lite0 INT8 detector plus ARCore metric depth, generic depth obstacles, directional and distance bands, and an urgent STOP shield for near collisions or possible drop-offs. |
 | Sound | YAMNet, overlapping 0.975-second microphone windows, temporal confirmation, bounded adjustable thresholds and distinct vibration patterns. |
 | Control | MediaPipe Face Landmarker with 52 blendshapes, forehead-point head pointer, neutral calibration, gesture hold/release gates and accessibility actions for click, back, home and scroll. |
-| Assistant | Personalization, voice/text requests, explicit intent routing, Universal Sentence Encoder suggestions, current-alert responses and danger-aware spoken feedback. |
-| Modes & settings | Direct mode buttons, independent speech/vibration/text channels, English and basic Hindi alert phrases, sensitivity, gesture size and hold time, configurable smile and head-turn actions. |
+| Assistant | Personalized voice, text and touch requests, local backend, SQLite history, explicit intent routing, Universal Sentence Encoder suggestions, current-alert responses and danger-aware feedback. |
+| Modes & settings | Direct mode buttons, editable assistance profile, interaction mode, independent speech/vibration/text channels, request-history controls, English and basic Hindi alert phrases, sensitivity, gesture size and hold time, configurable smile and head-turn actions. |
 
 All camera and microphone buffers are temporary in-memory sensor data. Guide and Sound pause when the app leaves the foreground. Control uses a foreground accessibility service and an explicit stop action so it can operate outside Guide Agent. The rear camera runs in Guide mode and the front camera runs in Control mode. Modes are mutually exclusive.
 
@@ -69,12 +87,12 @@ The guide uses Google Play Services for AR, which is provided by Google and gove
 
 ```
 app/src/main/java/org/guideagent/
-  core/                 ModeRouter, Profile, personalization, FeedbackEngine, output adapters
-  assistant/            Natural-language commands, semantic suggestions and on-device voice input
+  core/                 ModeRouter, ProfileStore, AgentDatabase, personalization, FeedbackEngine, output adapters
+  assistant/            AssistantBackend, SQLite history, commands, semantic suggestions, on-device voice input
   modules/guide/        ARCore camera/depth, detector, risk and shield
   modules/sound/        YAMNet microphone inference and alert gating
   modules/control/      Head camera, face tracker, gesture gates and accessibility
-  ui/                   Accessible assistant home, personalization and Modes & settings
+  ui/                   Accessible assistant home, touch menu, personalization and Modes & settings
 app/src/main/assets/    Pinned model files and attribution
 app/src/test/           Unit tests
 docs/                   Decisions, third-party provenance and demo script
@@ -85,14 +103,15 @@ The event and output interfaces are extension points for future modules and feed
 
 ## Verification and limitations
 
-- The debug APK builds and verifies, and all 28 unit tests pass. Android Lint reports zero errors and seven warnings for pinned dependencies, target SDK and portrait orientation. The signed APK's permissions were checked for the absence of INTERNET.
+- The debug APK builds and verifies, and all 34 unit tests pass. Android Lint reports zero errors and seven warnings for pinned dependencies, target SDK and portrait orientation. The signed APK's permissions were checked for the absence of INTERNET.
 - This revision's live UI smoke test is pending. The official Android emulator system image download failed due to a connection error, and no ADB-connected phone was available.
 - Calculated text contrast for the new palette is 14.79:1 for ink on ivory, at least 5.20:1 for secondary text on the main pastel action cards, 7.51:1 for amber warning text and 7.10:1 for red danger text. Phone rendering, TalkBack navigation and enlarged-text layouts still need live testing.
-- The APK's minSdk is 26 and four model binaries are included. The build verifies all model hashes. The unit test suite covers priority preemption, highest-risk selection, sound confirmation/expiry, guide risk and shield decisions, gesture hold/release, exclusive mode routing, personalized defaults, command interpretation and confirmation thresholds.
+- The APK's minSdk is 26 and four model binaries are included. The build verifies all model hashes. The unit test suite covers priority preemption, touch-cue interruption, highest-risk selection, sound confirmation/expiry, guide risk and shield decisions, gesture hold/release, exclusive mode routing, personalized defaults, local request routing and history behavior, command interpretation and confirmation thresholds.
+- The actual SQL schema, profile fields, 32-message retention and history deletion were exercised with host SQLite. Android database creation, legacy preference migration, persistence across process restarts and the touch interaction still require the live-device sequence in the demo script.
 - Physical-device installation, actual sensor inference, TalkBack navigation, vibration confirmation, collision/drop-off performance, 10+ processed FPS and the 500 ms end-to-end guide target require the live device checks in the demo script. No measured accuracy or latency result is claimed.
 - ARCore requires a supported depth device and installed services. Metric depth and floor tracking can fail on dark, reflective, low-texture, moving or stationary scenes. EfficientDet has a limited object vocabulary. Narrow hazards, poles, steps and drop-offs can be missed. The floor heuristic assumes an upright phone around waist height. Guide Agent is assistance and cannot validate a safe path.
 - Sound thresholds are initial engineering values. Real traffic, wind, speaker playback, microphone differences and competing sounds can cause misses or false alerts. This demo is not an emergency alarm replacement.
 - Control needs an enabled AccessibilityService and camera permission. Device policies, lighting, glasses, face position and portrait orientation can affect tracking. Facial gestures are personalized by threshold and hold time; no real-user validation has been performed.
 - The interface is in English. Core hazard alerts and assistant replies support English and short Hindi phrases. The semantic language model supports English; the assistant is scoped to the three existing tools and their current sensor state. Voice recognition depends on the device's installed on-device recognition service and language packs. Speech needs a locally installed offline TTS voice and may be silent if unavailable.
-- User research and safety validation with blind, deaf and mobility-impaired participants are outstanding. Scene memory, social cues, payments, sign translation, routing and Braille are outside this demo.
+- The touch menu supports the defined tool actions, proximity and STOP vibrations, and sound signatures. Detailed direction, distance and arbitrary conversation content are communicated using the configured text or speech channels. Initial setup and system permission dialogs may require familiarization or assistance. User research and safety validation with blind, deaf, deafblind and mobility-impaired participants are outstanding. Scene memory, social cues, payments, sign translation, routing and Braille are outside this demo.
 

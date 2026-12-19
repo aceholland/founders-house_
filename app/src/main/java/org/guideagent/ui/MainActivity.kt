@@ -31,6 +31,7 @@ import org.guideagent.assistant.AssistantCommand
 import org.guideagent.assistant.AssistantCommands
 import org.guideagent.assistant.AssistantLanguage
 import org.guideagent.assistant.OfflineVoiceInput
+import org.guideagent.assistant.RequestSource
 import org.guideagent.assistant.SemanticModeMatcher
 import org.guideagent.assistant.VoiceOutcome
 import org.guideagent.core.AgentRuntime
@@ -38,6 +39,7 @@ import org.guideagent.core.AssistancePersonalization
 import org.guideagent.core.AssistantInput
 import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.GestureAction
+import org.guideagent.core.Haptic
 import org.guideagent.core.Mode
 import org.guideagent.core.ModeRouter
 import org.guideagent.core.Priority
@@ -69,6 +71,8 @@ class MainActivity : Activity() {
     private lateinit var speechCheck: CheckBox
     private lateinit var vibrationCheck: CheckBox
     private lateinit var largeTextCheck: CheckBox
+    private lateinit var historyCheck: CheckBox
+    private lateinit var historyStatus: TextView
     private lateinit var inputSpinner: Spinner
     private lateinit var sensitivitySlider: SeekBar
     private val modeButtons = mutableMapOf<Mode, Button>()
@@ -115,6 +119,7 @@ class MainActivity : Activity() {
             ui.addBlock(this, ui.card().apply {
                 addView(ui.label("Your privacy", 23, ui.primary, true))
                 addView(ui.label("Camera and microphone data are processed in memory on your phone. The guide uses the rear camera only while Guide mode is selected. Hands-free control uses the front camera while explicitly active. Use the microphone by choosing Sound or speaking a request. You can stop any mode at any time.", 19, ui.secondary))
+                addView(ui.label("Your request text and replies can be saved in a private database on this phone. Manage or clear request history in Modes & settings.", 18, ui.secondary))
                 addView(ui.label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, ui.secondary))
             })
             addView(ui.button("I understand — continue", true) {
@@ -134,9 +139,10 @@ class MainActivity : Activity() {
             }, gap = 6)
             addView(form.view)
             addView(ui.button("Save my preferences", true) {
-                runtime.updateProfile(form.selectedProfile())
-                runtime.store.personalizationCompleted = true
+                val saved = runtime.updateProfile(form.selectedProfile())
+                val completed = runCatching { runtime.store.personalizationCompleted = true }.isSuccess
                 showHome()
+                if (!saved || !completed) showSensorStatus("Preferences are active for this session. Local storage could not save them.")
             })
             addView(ui.button("Use all tools with current settings", false) {
                 runtime.store.personalizationCompleted = true
@@ -225,7 +231,8 @@ class MainActivity : Activity() {
         voiceInput = OfflineVoiceInput(this)
         voiceAvailable = voiceInput.isAvailable()
 
-        assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, !compactLayout) {
+        assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, !compactLayout,
+            runtime::playTouchCue, runtime.hasVibrator()) {
             editPersonalization(true)
         }
         val pages = FrameLayout(this)
@@ -251,6 +258,10 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         assistantPanel.updateProfile(runtime.profile)
+        assistantPanel.restoreMessages(runtime.assistant.recentMessages())
+        runtime.assistant.storageListener = {
+            main.post { if (!isDestroyed) updateHistoryStatus() }
+        }
         runtime.text.listener = { event ->
             currentAlert = event
             renderAlert()
@@ -265,8 +276,12 @@ class MainActivity : Activity() {
             }
         }
         runtime.controlListener = { active, message ->
+            val wasControl = router.mode == Mode.CONTROL
             if (!active) router.controlEnded()
             if (router.mode == Mode.CONTROL || !active) showSensorStatus(message)
+            if (!active && wasControl) {
+                runtime.playTouchCue(if (message == "Control paused") Haptic.TOUCH_PAUSED else Haptic.TOUCH_ATTENTION)
+            }
         }
         showPage(true)
         showMode(router.mode)
@@ -298,15 +313,32 @@ class MainActivity : Activity() {
         }, gap = 4)
         ui.addBlock(controls, ui.card().apply {
             addView(ui.label("Preferred interaction", 20, ui.primary, true))
-            inputSpinner = addSpinner(this, "Preferred interaction", listOf("Voice first", "Text first"),
+            inputSpinner = addSpinner(this, "Preferred interaction", AssistantInput.entries.map { it.title },
                 AssistantInput.entries.indexOf(runtime.profile.assistantInput)) { index ->
-                if (!profileUpdate) save(runtime.profile.copy(assistantInput = AssistantInput.entries[index]))
+                val input = AssistantInput.entries[index]
+                if (!profileUpdate && input != runtime.profile.assistantInput) {
+                    save(runtime.profile.copy(assistantInput = input,
+                        vibration = runtime.profile.vibration || input == AssistantInput.HAPTIC_FIRST))
+                }
             }
             addView(ui.label("Alert language", 20, ui.primary, true))
             addSpinner(this, "Alert language", listOf("English (India)", "English (US)", "Hindi"),
                 listOf("en-IN", "en-US", "hi-IN").indexOf(runtime.profile.language).coerceAtLeast(0)) { index ->
                 save(runtime.profile.copy(language = listOf("en-IN", "en-US", "hi-IN")[index]))
             }
+        })
+
+        ui.addBlock(controls, ui.card().apply {
+            addView(ui.label("Request history", 21, ui.primary, true))
+            historyCheck = ui.checkBox("Save recent requests on this phone", runtime.profile.keepRequestHistory)
+            addView(historyCheck)
+            historyCheck.setOnCheckedChangeListener { _, checked ->
+                if (!profileUpdate) save(runtime.profile.copy(keepRequestHistory = checked))
+            }
+            historyStatus = ui.label("", 16, ui.secondary)
+            addView(historyStatus)
+            addView(ui.button("Clear request history", false, ::confirmClearHistory))
+            updateHistoryStatus()
         })
 
         val feedbackCard = ui.card()
@@ -373,6 +405,7 @@ class MainActivity : Activity() {
         }
         assistantPanel.view.visibility = if (assistant) View.VISIBLE else View.GONE
         settingsPage.visibility = if (assistant) View.GONE else View.VISIBLE
+        if (assistant) assistantPanel.showTouchControls()
         ui.styleNavigation(assistantTab, assistant, R.drawable.ic_assistant_tab)
         ui.styleNavigation(settingsTab, !assistant, R.drawable.ic_settings_tab)
     }
@@ -396,16 +429,15 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun submitAssistantRequest(raw: String) {
-        val request = raw.trim().take(240)
-        if (request.isBlank()) return
+    private fun submitAssistantRequest(raw: String, source: RequestSource) {
+        val request = runtime.assistant.receive(raw, source) ?: return
         cancelVoice(true)
         runtime.cancelAssistantSpeech()
         assistantPanel.hideKeyboard()
         val previousSuggestion = suggestedMode
         cancelInterpretation()
-        assistantPanel.addUserMessage(request)
-        when (val command = AssistantCommands.parse(request)) {
+        assistantPanel.addUserMessage(request.text, source)
+        when (val command = request.command) {
             is AssistantCommand.UseTool -> requestMode(command.mode, true)
             AssistantCommand.StartPreferred -> {
                 val preferred = AssistancePersonalization.preferredMode(runtime.profile)
@@ -449,7 +481,7 @@ class MainActivity : Activity() {
                 "जब चाहें कोई दूसरी सहायता चुनें।"))
             AssistantCommand.Clarify -> assistantReply(phrase("Choose one assistance tool or say Stop. ${AssistantLanguage.help(runtime.profile)}",
                 "एक सहायता मोड चुनें या रुकिए कहें। ${AssistantLanguage.help(runtime.profile)}"))
-            AssistantCommand.Unknown -> interpretSuggestion(request)
+            AssistantCommand.Unknown -> interpretSuggestion(request.text)
         }
     }
 
@@ -470,21 +502,28 @@ class MainActivity : Activity() {
             assistantReply(phrase("Would you like me to start $title?", "$title शुरू करूँ?"),
                 actionLabel = phrase("Start $title", "$title शुरू करें"),
                 action = {
-                    if (suggestedMode == mode) submitAssistantRequest(AssistantLanguage.prompt(runtime.profile, mode))
+                    if (suggestedMode == mode) {
+                        submitAssistantRequest(AssistantLanguage.prompt(runtime.profile, mode), RequestSource.SUGGESTION)
+                    }
                 })
         }
     }
 
     private fun assistantReply(message: String, speak: Boolean = true, repeatAlert: Boolean = false,
                                actionLabel: String? = null, action: (() -> Unit)? = null) {
+        runtime.assistant.reply(message)
         assistantPanel.addReply(message, actionLabel, action)
         if (!speak) return
         if (repeatAlert && runtime.feedback.current != null) runtime.repeatCurrentAlert()
         else runtime.announceAssistant(message)
     }
 
-    private fun replyWithStatus() = assistantReply(AssistantLanguage.status(runtime.profile, router.mode,
-        runtime.feedback.current, sensorText.text.toString()), repeatAlert = true)
+    private fun replyWithStatus(cue: Haptic = Haptic.modeCue(router.mode)) {
+        val event = runtime.feedback.current
+        assistantReply(AssistantLanguage.status(runtime.profile, router.mode,
+            event, sensorText.text.toString()), repeatAlert = true)
+        if (event == null) runtime.playTouchCue(cue)
+    }
 
     private fun phrase(english: String, hindi: String): String = AssistantLanguage.choose(runtime.profile, english, hindi)
 
@@ -513,6 +552,7 @@ class MainActivity : Activity() {
         if (mode == Mode.CONTROL && ControlService.instance == null) {
             router.stopCurrent()
             showSensorStatus("Enable Guide Agent hands-free control in Android Accessibility settings, then return here.")
+            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
             if (fromAssistant) assistantReply(phrase("Enable the hands-free accessibility service to control your phone with your face.",
                 "चेहरे से फोन चलाने के लिए एक्सेसिबिलिटी सेवा चालू करें।"),
                 actionLabel = "Enable accessibility service", action = ::openAccessibilitySettings)
@@ -523,6 +563,7 @@ class MainActivity : Activity() {
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             router.stopCurrent()
             permissionMode = request
+            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
             if (fromAssistant) assistantReply(phrase("Grant the requested sensor permission to start this tool.",
                 "इस मोड के लिए आवश्यक अनुमति दें।"))
             requestPermissions(arrayOf(permission), MODE_PERMISSION)
@@ -531,7 +572,9 @@ class MainActivity : Activity() {
 
     private fun activateMode(request: ModeRequest) {
         router.select(request.mode)
-        if (request.fromAssistant) replyWithStatus()
+        val cue = if (router.mode == request.mode) Haptic.modeCue(router.mode) else Haptic.TOUCH_ATTENTION
+        if (request.fromAssistant) replyWithStatus(cue)
+        else runtime.playTouchCue(cue)
     }
 
     private fun stopActiveMode(fromAssistant: Boolean) {
@@ -540,6 +583,7 @@ class MainActivity : Activity() {
         runtime.cancelAssistantSpeech()
         router.stopCurrent()
         showSensorStatus("Paused. Camera and microphone off.")
+        runtime.playTouchCue(Haptic.TOUCH_PAUSED)
         if (fromAssistant) assistantReply(phrase("Assistance is paused.", "सहायता रोक दी गई है।"))
     }
 
@@ -576,6 +620,7 @@ class MainActivity : Activity() {
         if (router.mode != mode) return
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         router.screenModeEnded(mode)
+        runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
     }
 
     private fun showMode(mode: Mode) {
@@ -631,20 +676,52 @@ class MainActivity : Activity() {
     }
 
     private fun save(profile: Profile) {
-        if (runtime.profile == profile) return
-        runtime.updateProfile(profile)
+        if (runtime.profile == profile && runtime.profilePersisted) return
+        val saved = runtime.updateProfile(profile)
         if (!::assistantPanel.isInitialized) return
         profileUpdate = true
         try {
             speechCheck.isChecked = profile.speech
             vibrationCheck.isChecked = profile.vibration
             largeTextCheck.isChecked = profile.largeText
+            historyCheck.isChecked = profile.keepRequestHistory
             inputSpinner.setSelection(AssistantInput.entries.indexOf(profile.assistantInput))
             sensitivitySlider.progress = (profile.sensitivity * 100).roundToInt()
             profileSummary.text = AssistancePersonalization.summary(profile)
         } finally { profileUpdate = false }
         assistantPanel.updateProfile(profile)
+        updateHistoryStatus()
         renderAlert()
+        if (!saved) showSensorStatus("Preferences are active for this session. Local storage could not save them.")
+    }
+
+    private fun updateHistoryStatus() {
+        if (!::historyStatus.isInitialized) return
+        historyStatus.text = when {
+            !runtime.assistant.storageAvailable -> "Request history storage is temporarily unavailable."
+            runtime.profile.keepRequestHistory -> "The last 32 conversation messages are saved locally, including typed requests and voice transcripts."
+            else -> "Saving new messages is off. Clear request history to remove previously saved messages."
+        }
+    }
+
+    private fun confirmClearHistory() {
+        AlertDialog.Builder(this)
+            .setTitle("Clear request history?")
+            .setMessage("Delete saved conversation messages from this phone and clear the assistant conversation.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clear history") { _, _ ->
+                cancelInterpretation()
+                assistantPanel.clearMessages()
+                runtime.assistant.clearHistory { cleared ->
+                    main.post {
+                        if (!isDestroyed) {
+                            historyStatus.text = if (cleared) "Request history cleared."
+                                else "Request history could not be deleted. Try again."
+                        }
+                    }
+                }
+            }
+            .show()
     }
 
     private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized && (voiceStarting || voiceInput.active)
@@ -655,9 +732,11 @@ class MainActivity : Activity() {
             assistantReply(phrase("Voice request cancelled.", "आवाज़ का अनुरोध रद्द कर दिया गया।"), speak = false)
             return
         }
+        runtime.assistant.endRequest()
         voiceAvailable = voiceInput.isAvailable()
         if (!voiceAvailable) {
             updateVoiceUi()
+            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
             assistantReply(phrase("This phone needs an on-device speech recognizer. You can type or choose a suggested action.",
                 "इस फोन में ऑफलाइन आवाज़ पहचान की ज़रूरत है। अनुरोध लिखें या सुझाया गया विकल्प चुनें।"))
             return
@@ -696,7 +775,7 @@ class MainActivity : Activity() {
                 if (token == voiceGeneration) {
                     cancelVoice(true)
                     when (result) {
-                        is VoiceOutcome.Transcript -> submitAssistantRequest(result.text)
+                        is VoiceOutcome.Transcript -> submitAssistantRequest(result.text, RequestSource.VOICE)
                         is VoiceOutcome.Failure -> assistantReply(result.message)
                     }
                 }
@@ -786,8 +865,11 @@ class MainActivity : Activity() {
         if (requestCode == VOICE_PERMISSION) {
             if (granted) {
                 if (resumed) beginVoice() else pendingVoiceStart = true
-            } else assistantReply(phrase("Microphone permission is needed for voice requests. You can type instead.",
-                "आवाज़ के अनुरोध के लिए माइक्रोफोन की अनुमति चाहिए। आप लिख सकते हैं।"))
+            } else {
+                runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
+                assistantReply(phrase("Microphone permission is needed for voice requests. You can type instead.",
+                    "आवाज़ के अनुरोध के लिए माइक्रोफोन की अनुमति चाहिए। आप लिख सकते हैं।"))
+            }
             return
         }
         if (requestCode != MODE_PERMISSION) return
@@ -797,6 +879,7 @@ class MainActivity : Activity() {
             if (resumed) activateMode(requested) else pendingStart = requested
         } else {
             showSensorStatus("Permission denied. You can grant it from Settings and try again.")
+            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
             if (requested.fromAssistant) assistantReply(phrase("Sensor permission is required to start this mode.",
                 "यह मोड शुरू करने के लिए सेंसर की अनुमति चाहिए।"))
         }
@@ -824,7 +907,10 @@ class MainActivity : Activity() {
             runtime.cancelAssistantSpeech()
             val previous = router.mode
             router.pauseScreenModes()
-            if (previous == Mode.GUIDE || previous == Mode.SOUND) showSensorStatus("Paused. Select a mode to resume.")
+            if (previous == Mode.GUIDE || previous == Mode.SOUND) {
+                showSensorStatus("Paused. Select a mode to resume.")
+                runtime.playTouchCue(Haptic.TOUCH_PAUSED)
+            }
         }
         super.onPause()
     }
@@ -836,6 +922,7 @@ class MainActivity : Activity() {
         if (::guide.isInitialized) guide.stop()
         runtime.text.listener = null
         runtime.controlListener = null
+        runtime.assistant.storageListener = null
         super.onDestroy()
     }
 

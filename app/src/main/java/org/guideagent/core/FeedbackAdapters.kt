@@ -52,6 +52,7 @@ class SpeechOutput(context: Context, private val profile: () -> Profile) : Feedb
 @Suppress("DEPRECATION")
 class VibrationOutput(context: Context, private val profile: () -> Profile) : FeedbackOutput {
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+    fun hasVibrator(): Boolean = vibrator.hasVibrator()
     override fun show(event: FeedbackEvent, interrupt: Boolean) {
         vibrator.cancel()
         val timings = event.haptic.timings()

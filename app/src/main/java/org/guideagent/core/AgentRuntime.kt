@@ -1,11 +1,17 @@
 package org.guideagent.core
 
 import android.content.Context
+import org.guideagent.assistant.AssistantBackend
+import org.guideagent.assistant.SqliteAssistantHistory
 
 class AgentRuntime private constructor(context: Context) {
-    val store = ProfileStore(context)
+    private val database = AgentDatabase(context)
+    val store = ProfileStore(database, context)
     @Volatile var profile = store.load()
         private set
+    var profilePersisted = true
+        private set
+    internal val assistant = AssistantBackend(SqliteAssistantHistory(database), { profile.keepRequestHistory })
     private val speech = SpeechOutput(context) { profile }
     private val vibration = VibrationOutput(context) { profile }
     val text = TextOutput()
@@ -25,11 +31,17 @@ class AgentRuntime private constructor(context: Context) {
         controlListener?.invoke(active, status)
     }
 
-    fun updateProfile(updated: Profile) {
+    fun updateProfile(updated: Profile): Boolean {
         profile = updated
-        store.save(updated)
         if (!updated.speech) speech.clear()
         if (!updated.vibration) vibration.clear()
+        profilePersisted = try {
+            store.save(updated)
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+        return profilePersisted
     }
 
     fun announceAssistant(message: String) {
@@ -40,8 +52,19 @@ class AgentRuntime private constructor(context: Context) {
 
     fun cancelAssistantSpeech() = speech.cancelAssistantSpeech()
 
+    fun playTouchCue(cue: Haptic): Boolean {
+        if (profile.assistantInput != AssistantInput.HAPTIC_FIRST) return false
+        return feedback.announceIfQuiet(FeedbackEvent("touch:${++assistantSequence}", Priority.INFO,
+            "", 0f, cue), vibration)
+    }
+
+    fun hasVibrator(): Boolean = vibration.hasVibrator()
+
     fun repeatCurrentAlert() {
-        feedback.current?.let { speech.show(it, true) }
+        feedback.current?.let {
+            if (profile.speech) speech.show(it, true)
+            if (profile.vibration) vibration.show(it, true)
+        }
     }
 
     companion object {

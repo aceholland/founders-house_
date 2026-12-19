@@ -92,7 +92,8 @@ object AssistantCommands {
         if (text in setOf("personalize", "personalize my assistant", "customize my assistant",
                 "change my assistance", "change my profile", "customize my profile", "accessibility preferences",
                 "change my accessibility preferences", "मेरी सहायता बदलो") ||
-            listOf("i am blind", "i am visually impaired", "i have low vision", "i am deaf", "i am hard of hearing", "i am hearing impaired", "i have hearing loss",
+            listOf("i am blind", "i am visually impaired", "i have low vision", "i am deaf", "i am deafblind",
+                "i am deaf blind", "i have both vision and hearing loss", "i am hard of hearing", "i am hearing impaired", "i have hearing loss",
                 "i have a mobility impairment", "i have limited mobility", "i have a motor impairment")
                 .any { phrase(text, it) }) return AssistantCommand.Personalize
         if (text in setOf("enable accessibility service", "open accessibility settings", "enable hands free service")) {

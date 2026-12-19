@@ -22,6 +22,7 @@ class AssistantCommandsTest {
         assertEquals(AssistantCommand.StartPreferred, AssistantCommands.parse("Start my assistance"))
         assertEquals(AssistantCommand.Status, AssistantCommands.parse("Repeat alert"))
         assertEquals(AssistantCommand.Personalize, AssistantCommands.parse("I am hard of hearing"))
+        assertEquals(AssistantCommand.Personalize, AssistantCommands.parse("I am deafblind"))
         assertEquals(AssistantCommand.Personalize, AssistantCommands.parse("I can't see"))
         assertEquals(AssistantCommand.Settings, AssistantCommands.parse("Open settings"))
         assertEquals(AssistantCommand.Settings, AssistantCommands.parse("Open sound settings"))

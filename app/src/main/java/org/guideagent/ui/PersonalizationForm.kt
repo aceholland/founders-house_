@@ -25,27 +25,38 @@ internal class PersonalizationForm(
     }
     private val suggested = ui.checkBox("Apply recommended feedback and interaction preferences", suggestDefaults)
     private val preview = ui.label("", 17, ui.accent)
+    private var suggestionEdited = false
+    private var updatingSuggestion = false
 
     init {
         view.addView(ui.label("Choose your assistance", 24, ui.primary, true))
-        view.addView(ui.label("Choose any combination. You can access every tool and change your choices later.", 18, ui.secondary))
+        view.addView(ui.label("Choose any combination. Select Vision and Hearing together for deafblind assistance. You can change your choices later.", 18, ui.secondary))
         choices.forEach { (need, choice) ->
             view.addView(choice)
             choice.setOnCheckedChangeListener { _, _ ->
                 ui.styleNeed(choice, need.mode)
+                if (!suggestionEdited) {
+                    updatingSuggestion = true
+                    suggested.isChecked = suggestDefaults || selectedNeeds() != initial.assistanceNeeds
+                    updatingSuggestion = false
+                }
                 updatePreview()
             }
         }
         view.addView(suggested)
-        suggested.setOnCheckedChangeListener { _, _ -> updatePreview() }
+        suggested.setOnCheckedChangeListener { _, _ ->
+            if (!updatingSuggestion) suggestionEdited = true
+            updatePreview()
+        }
         val previewCard = ui.card(ui.roseLight, ui.divider, padding = 14)
         previewCard.addView(preview)
         ui.addBlock(view, previewCard)
         updatePreview()
     }
 
-    fun selectedProfile(): Profile = AssistancePersonalization.apply(initial,
-        choices.filterValues { it.isChecked }.keys, suggested.isChecked)
+    private fun selectedNeeds(): Set<AssistanceNeed> = choices.filterValues { it.isChecked }.keys
+
+    fun selectedProfile(): Profile = AssistancePersonalization.apply(initial, selectedNeeds(), suggested.isChecked)
 
     private fun updatePreview() {
         val profile = selectedProfile()
@@ -54,7 +65,8 @@ internal class PersonalizationForm(
             if (profile.vibration) add("Vibration")
             if (profile.largeText) add("Large text")
         }
-        val input = if (profile.assistantInput == AssistantInput.VOICE_FIRST) "Voice first" else "Text first"
-        preview.text = context.getString(R.string.personalization_preview, channels.joinToString(" · "), input)
+        val description = if (profile.assistantInput == AssistantInput.HAPTIC_FIRST)
+            R.string.personalization_haptic_preview else R.string.personalization_preview
+        preview.text = context.getString(description, channels.joinToString(" · "), profile.assistantInput.title)
     }
 }

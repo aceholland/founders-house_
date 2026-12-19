@@ -1,6 +1,7 @@
 package org.guideagent.assistant
 
 import org.guideagent.core.AssistancePersonalization
+import org.guideagent.core.AssistantInput
 import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.Mode
 import org.guideagent.core.Profile
@@ -27,6 +28,11 @@ object AssistantLanguage {
 
     fun help(profile: Profile): String {
         val requests = AssistancePersonalization.recommendedModes(profile).joinToString(", ") { "“${prompt(profile, it)}”" }
+        if (profile.assistantInput == AssistantInput.HAPTIC_FIRST) {
+            return choose(profile,
+                "Use the touch controls to choose a tool, feel its vibration, start it, repeat an alert or stop assistance.",
+                "मोड चुनने, उसका कंपन महसूस करने, शुरू करने, अलर्ट दोहराने या सहायता रोकने के लिए स्पर्श नियंत्रण का उपयोग करें।")
+        }
         return choose(profile,
             "Try $requests. Ask for the current alert, change your preferences or say Stop at any time.",
             "$requests आज़माएँ। अभी का अलर्ट पूछें, सहायता की सेटिंग बदलें या रुकिए कहें।")

@@ -6,7 +6,11 @@ enum class AssistanceNeed(val title: String, val mode: Mode) {
     MOBILITY("Hands-free assistance", Mode.CONTROL)
 }
 
-enum class AssistantInput { VOICE_FIRST, TEXT_FIRST }
+enum class AssistantInput(val title: String) {
+    VOICE_FIRST("Voice first"),
+    TEXT_FIRST("Text first"),
+    HAPTIC_FIRST("Touch and vibration first")
+}
 
 /** Explicit, editable support choices; multiple needs can be selected together. */
 object AssistancePersonalization {
@@ -14,11 +18,16 @@ object AssistancePersonalization {
         val updated = profile.copy(assistanceNeeds = needs.toSet())
         if (!suggestDefaults || needs.isEmpty()) return updated
         val hearing = AssistanceNeed.HEARING in needs
+        val deafblind = hearing && AssistanceNeed.VISION in needs
         return updated.copy(
             speech = !hearing,
             vibration = true,
-            largeText = true,
-            assistantInput = if (hearing) AssistantInput.TEXT_FIRST else AssistantInput.VOICE_FIRST
+            largeText = !deafblind,
+            assistantInput = when {
+                deafblind -> AssistantInput.HAPTIC_FIRST
+                hearing -> AssistantInput.TEXT_FIRST
+                else -> AssistantInput.VOICE_FIRST
+            }
         )
     }
 
@@ -29,8 +38,15 @@ object AssistancePersonalization {
 
     fun preferredMode(profile: Profile): Mode? = profile.assistanceNeeds.singleOrNull()?.mode
 
-    fun summary(profile: Profile): String = AssistanceNeed.entries
-        .filter { it in profile.assistanceNeeds }
-        .joinToString(" · ") { it.title }
-        .ifEmpty { "All assistance tools" }
+    fun summary(profile: Profile): String {
+        val needs = profile.assistanceNeeds
+        if (AssistanceNeed.VISION in needs && AssistanceNeed.HEARING in needs) {
+            return if (AssistanceNeed.MOBILITY in needs)
+                "Vision and hearing assistance · Hands-free assistance"
+            else "Vision and hearing assistance"
+        }
+        return AssistanceNeed.entries.filter { it in needs }
+            .joinToString(" · ") { it.title }
+            .ifEmpty { "All assistance tools" }
+    }
 }

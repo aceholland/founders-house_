@@ -17,16 +17,31 @@ class AssistancePersonalizationTest {
         }
     }
 
-    @Test fun combinedNeedsUseVisualAndHapticFeedbackWithTextFirst() {
+    @Test fun hearingNeedsUseTextAndVibrationFirst() {
+        for (needs in listOf(setOf(AssistanceNeed.HEARING),
+            setOf(AssistanceNeed.HEARING, AssistanceNeed.MOBILITY))) {
+            val profile = AssistancePersonalization.apply(Profile(), needs, true)
+            assertFalse(profile.speech)
+            assertTrue(profile.vibration)
+            assertTrue(profile.largeText)
+            assertEquals(AssistantInput.TEXT_FIRST, profile.assistantInput)
+        }
+    }
+
+    @Test fun combinedVisionAndHearingUseTouchFirstAndVibration() {
         val profile = AssistancePersonalization.apply(Profile(),
             setOf(AssistanceNeed.VISION, AssistanceNeed.HEARING, AssistanceNeed.MOBILITY), true)
         assertFalse(profile.speech)
         assertTrue(profile.vibration)
-        assertTrue(profile.largeText)
-        assertEquals(AssistantInput.TEXT_FIRST, profile.assistantInput)
+        assertFalse(profile.largeText)
+        assertEquals(AssistantInput.HAPTIC_FIRST, profile.assistantInput)
         assertEquals(listOf(Mode.GUIDE, Mode.SOUND, Mode.CONTROL),
             AssistancePersonalization.recommendedModes(profile))
         assertNull(AssistancePersonalization.preferredMode(profile))
+        val deafblind = AssistancePersonalization.apply(Profile(),
+            setOf(AssistanceNeed.VISION, AssistanceNeed.HEARING), true)
+        assertEquals(AssistantInput.HAPTIC_FIRST, deafblind.assistantInput)
+        assertEquals(listOf(Mode.GUIDE, Mode.SOUND), AssistancePersonalization.recommendedModes(deafblind))
     }
 
     @Test fun choosingNeedsCanPreserveExistingPreferencesExactly() {

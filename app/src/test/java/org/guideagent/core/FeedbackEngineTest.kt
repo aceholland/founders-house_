@@ -75,5 +75,24 @@ class FeedbackEngineTest {
         assertFalse(engine.announceIfQuiet(reply, speech))
         assertEquals(2, speech.shown.size)
     }
+
+    @Test fun touchCuesAreDistinctAndNeverOverrideAnActiveSensorAlert() {
+        val vibration = RecordingOutput()
+        val speech = RecordingOutput()
+        val engine = FeedbackEngine(listOf(vibration, speech))
+        val touch = FeedbackEvent("touch:1", Priority.INFO, "", 0f, Haptic.TOUCH_GUIDE)
+        assertTrue(engine.announceIfQuiet(touch, vibration))
+        assertTrue(speech.shown.isEmpty())
+        assertNull(engine.current)
+        val danger = FeedbackEvent("stop", Priority.DANGER, "STOP", 1f, Haptic.STOP)
+        engine.replace("shield", listOf(danger))
+        assertEquals(danger, vibration.shown.last().first)
+        assertTrue(vibration.shown.last().second)
+        assertFalse(engine.announceIfQuiet(touch, vibration))
+        assertEquals(2, vibration.shown.size)
+        val signatures = Haptic.entries.map { it.timings().toList() }
+        assertEquals(signatures.size, signatures.toSet().size)
+        assertEquals(Haptic.TOUCH_SOUND, Haptic.modeCue(Mode.SOUND))
+    }
 }
 

@@ -96,6 +96,11 @@ private class RoutePanel(private val host: ToolActivity) {
     }
     private val savedButton = ui.button("Use saved imported graph", false) { loadSavedGraph() }
     private val exampleButton = ui.button("Use synthetic example", false) { selectGraph(syntheticRouteGraph()) }
+    private val parkButton = ui.button("Open Bengaluru practice map", false) {
+        loadGraphInBackground("Opening the offline Cubbon Park map…") {
+            host.assets.open("maps/cubbon_park.osm").use { RouteDocument.parse(readRouteDocument(it)) }
+        }
+    }
     private val planButton = ui.button("Plan accessible route", true) { plan() }
     private val startGpsButton = ui.button("Start GPS route progress", true, ::startGps)
     private val stopGpsButton = ui.button("Stop GPS progress", false) { stopGps("GPS follow stopped.") }
@@ -103,12 +108,23 @@ private class RoutePanel(private val host: ToolActivity) {
     private val matchedSegmentButton = ui.button("Use GPS-estimated segment for report", false, ::useMatchedSegment)
     private val saveReportButton = ui.button("Save confirmed report", true) { saveReport() }
     private val editReportButton = ui.button("Load selected report to edit", false) { editReport() }
-    private val removeReportButton = ui.button("Remove report for selected segment", false) { removeReport() }
+    private val removeReportButton = ui.button("Remove my reports for this segment", false) { removeReport() }
     private val captureButton = ui.button("Capture one camera view as evidence", false, ::captureObservation)
     private val recentGuideButton = ui.button("Attach recent Guide observation", false, ::attachGuideObservation)
     private val clearEvidenceButton = ui.button("Clear attached observation", false, ::clearEvidence)
     private val shareSegmentButton = ui.button("Share selected segment advisory with Guide", false, ::shareSegment)
     private val clearContextButton = ui.button("Clear shared Guide route advisory", false, ::clearGuideContext)
+    private val motionButton = ui.button("Observe wheelchair motion", false, ::startMotion)
+    private val motion = WheelchairSurfaceCapture(host, ::onMotion)
+    private var motionTarget: EvidenceTarget? = null
+    private var motionUsesGps = false
+    private val exchange = RouteExchangePanel(host, store, { graph }, ::selectedReportEdge,
+        { reportKinds[reportKind.selectedItemPosition] }) {
+        RouteGuideContext.clearForGraph(graph.id)
+        clearRoute()
+        refreshReports()
+        refreshGuideContextText()
+    }
     private val gps = ForegroundRouteGps(host, ::onGpsFix, ::onGpsSignal)
     private val capture = SingleFrameCapture(
         host,
@@ -129,6 +145,7 @@ private class RoutePanel(private val host: ToolActivity) {
         sourceCard.addView(importButton)
         sourceCard.addView(savedButton)
         sourceCard.addView(exampleButton)
+        sourceCard.addView(parkButton)
         sourceCard.addView(ui.label("Import a local OSM XML export (.osm), an OpenSidewalks GeoJSON FeatureCollection or a ZIP containing its node and edge collections. OpenSidewalks uses Point _id and LineString _id, _u_id, _v_id and highway fields. Incline, width, curb and other supplied accessibility tags affect route costs. Limit 8 MB, 50,000 features, and 24 MB expanded ZIP data.", 16, ui.secondary))
         ui.addBlock(view, sourceCard)
 
@@ -162,7 +179,7 @@ private class RoutePanel(private val host: ToolActivity) {
 
         val reportCard = ui.card()
         reportCard.addView(ui.label("Local accessibility reports", 22, ui.primary, heading = true))
-        reportCard.addView(ui.label("Add a confirmed barrier or path condition for a segment. Reports stay on this device, expire automatically, and affect later route calculations.", 16, ui.secondary))
+        reportCard.addView(ui.label("Add a first-hand observation for a segment. Confirmed reports expire and affect future route estimates. Sharing a file is optional.", 16, ui.secondary))
         reportCard.addField("Segment ID or description", reportEdge)
         reportCard.addField("Observed condition", reportKind)
         reportCard.addField("Expires after", expiry)
@@ -171,6 +188,19 @@ private class RoutePanel(private val host: ToolActivity) {
         reportCard.addView(ui.label("Point at the selected segment. The camera identifies general objects and a recent Guide observation may include depth. Confirm the actual pathway condition yourself. Only the derived observation text can be saved.", 16, ui.secondary))
         reportCard.addView(captureButton)
         reportCard.addView(recentGuideButton)
+        reportCard.addView(ui.button("Review last GPS-linked Guide hazard", false) {
+            val draft = GuideHazardDrafts.recent(graph.id, SystemClock.elapsedRealtime())
+            val edge = draft?.let { graph.findEdge(it.edgeId) }
+            if (draft == null || edge == null) host.status("No recent Guide hazard with a confident GPS segment on this map.")
+            else {
+                clearEvidence()
+                reportEdge.setText(graph.edgeChoice(edge), false)
+                reportKind.setSelection(reportKinds.indexOf(draft.kind))
+                attachObservation(EvidenceTarget(graph.id, edge.id), draft.evidence)
+            }
+        })
+        reportCard.addView(ui.label("With the phone secured to the chair, observe up to 15 seconds of ordinary rolling on the selected segment. The model can suggest a rough patch or a bump for review. With GPS following, the segment must stay unambiguous.", 16, ui.secondary))
+        reportCard.addView(motionButton)
         reportCard.addView(clearEvidenceButton)
         reportCard.addView(evidenceText)
         reportCard.addView(confirmed)
@@ -184,6 +214,7 @@ private class RoutePanel(private val host: ToolActivity) {
         reportCard.addView(clearContextButton)
         reportCard.addView(guideContextText)
         ui.addBlock(view, reportCard)
+        ui.addBlock(view, exchange.view)
 
         expiry.setSelection(1)
         val startingProfile = configuredMobilityProfile() ?: profiles.first()
@@ -214,7 +245,10 @@ private class RoutePanel(private val host: ToolActivity) {
 
         selectGraph(graph)
         if (store.hasGraph()) loadSavedGraph()
-        host.addCleanup { stopGps("GPS progress paused because the route screen left the foreground.") }
+        host.addCleanup {
+            stopMotion()
+            stopGps("GPS progress paused because the route screen left the foreground.")
+        }
     }
 
     private fun styleInput(input: EditText) {
@@ -296,7 +330,8 @@ private class RoutePanel(private val host: ToolActivity) {
     private fun selectGraph(newGraph: RouteGraph) {
         if (graph.id != newGraph.id) RouteGuideContext.clearForGraph(graph.id)
         graph = newGraph
-        graphLabel.text = graph.title
+        val park = graph.id == CUBBON_PARK_ID
+        graphLabel.text = if (park) "Cubbon Park area · Bengaluru" else graph.title
         graphDetails.text = buildString {
             append("${graph.nodes.size} connected nodes, ${graph.edges.size} pedestrian segments.")
             if (graph.example) append(" All locations and route estimates are fictional.")
@@ -306,13 +341,16 @@ private class RoutePanel(private val host: ToolActivity) {
             }
             if (graph.ignoredFeatures > 0) append(" ${graph.ignoredFeatures} unsupported or unconnected features omitted.")
             graph.dataTimestamp?.let { append(" Data timestamp $it.") }
+            if (park) append(" Map © OpenStreetMap contributors, ODbL 1.0 · openstreetmap.org/copyright. The practice trip runs from the Cubbon Park/RBI Side entrance to a mapped path junction. Widths, slopes and current access require field checks.")
         }
         val choices = graph.nodes.values.map { it.choice }.sortedBy { it.lowercase() }
         suggestions(startInput, choices)
         suggestions(endInput, choices)
         suggestions(reportEdge, graph.edges.map(graph::edgeChoice))
-        startInput.setText(if (graph.example) graph.nodes.getValue("library").choice else "", false)
-        endInput.setText(if (graph.example) graph.nodes.getValue("museum").choice else "", false)
+        startInput.setText(when { park -> graph.nodes.getValue("node/9161059598").choice
+            graph.example -> graph.nodes.getValue("library").choice; else -> "" }, false)
+        endInput.setText(when { park -> graph.nodes.getValue("node/10272932195").choice
+            graph.example -> graph.nodes.getValue("museum").choice; else -> "" }, false)
         reportEdge.setText(if (graph.example) graph.edgeChoice(graph.edges.first { it.id == "ramp-crossing" }) else "", false)
         clearEvidence()
         note.text.clear()
@@ -324,6 +362,7 @@ private class RoutePanel(private val host: ToolActivity) {
     }
 
     private fun clearRoute() {
+        if (motion.running) stopMotion()
         if (gps.running) stopGps("Route settings changed. Plan a new route to resume GPS progress.")
         planned = null
         matcher = null
@@ -338,11 +377,12 @@ private class RoutePanel(private val host: ToolActivity) {
 
     private fun setBusy(value: Boolean) {
         busy = value
-        listOf(importButton, exampleButton, planButton, saveReportButton, editReportButton, removeReportButton)
+        listOf(importButton, exampleButton, parkButton, planButton, saveReportButton, editReportButton, removeReportButton)
             .forEach { it.isEnabled = !busy }
         saveReportButton.isEnabled = !busy && !capture.running
         savedButton.isEnabled = !busy && store.hasGraph()
         captureButton.isEnabled = !busy && !graph.example
+        motionButton.isEnabled = !busy && !graph.example
         recentGuideButton.isEnabled = !busy && !graph.example && !capture.running
         clearEvidenceButton.isEnabled = !busy && !graph.example
         shareSegmentButton.isEnabled = !busy && !graph.example
@@ -367,6 +407,7 @@ private class RoutePanel(private val host: ToolActivity) {
 
     private fun loadGraphInBackground(status: String, load: () -> RouteGraph) {
         if (busy) return
+        if (motion.running) stopMotion()
         if (gps.running) stopGps("GPS progress paused while loading a map.")
         capture.cancel()
         setBusy(true)
@@ -522,6 +563,7 @@ private class RoutePanel(private val host: ToolActivity) {
     }
 
     private fun stopGps(message: String) {
+        if (motionUsesGps) stopMotion()
         val wasRunning = gps.running
         gps.stop()
         latestMatch = null
@@ -533,6 +575,7 @@ private class RoutePanel(private val host: ToolActivity) {
     }
 
     private fun onGpsSignal(signal: RouteGpsSignal) {
+        if (motionUsesGps) stopMotion()
         latestMatch = null
         RouteGuideContext.clearGps(gpsOwner)
         val message = when (signal) {
@@ -553,6 +596,8 @@ private class RoutePanel(private val host: ToolActivity) {
         val progress = matcher?.update(fix, SystemClock.elapsedRealtime()) ?: return
         val match = progress.match
         latestMatch = match
+        if (motionUsesGps && (match == null || !match.segmentConfident ||
+                active.plan.steps[match.stepIndex].edge.id != motionTarget?.segmentId)) stopMotion()
         if (match == null) {
             RouteGuideContext.clearGps(gpsOwner)
             val message = when (progress.state) {
@@ -570,7 +615,7 @@ private class RoutePanel(private val host: ToolActivity) {
 
         val step = active.plan.steps[match.stepIndex]
         val now = System.currentTimeMillis()
-        val report = active.reports.firstOrNull { it.edgeId == step.edge.id && it.activeAt(now) }
+        val report = active.reports.guideReport(step.edge.id, now)
         val hazard = report?.let { RouteGuideHazard.fromReport(it, now) }
         val next = active.plan.steps.getOrNull(match.stepIndex + 1)
         if (match.segmentConfident) {
@@ -644,7 +689,7 @@ private class RoutePanel(private val host: ToolActivity) {
         val edge = selectedReportEdge() ?: return
         val preferences = currentPreferences() ?: return
         val reports = refreshReports() ?: return
-        val report = reports.firstOrNull { it.edgeId == edge.id }
+        val report = reports.guideReport(edge.id, System.currentTimeMillis())
         if (gps.running) stopGps("GPS progress paused for the shared Guide advisory.")
         val now = System.currentTimeMillis()
         RouteGuideContext.publish(RouteGuideSnapshot(graph.id, edge.id, edge.title, preferences.profile,
@@ -725,6 +770,7 @@ private class RoutePanel(private val host: ToolActivity) {
         graph.findEdge(reportEdge.text.toString())?.id == target.segmentId
 
     private fun clearEvidence() {
+        stopMotion()
         captureTarget = null
         if (capture.running) capture.cancel()
         pendingEvidence = null
@@ -734,13 +780,14 @@ private class RoutePanel(private val host: ToolActivity) {
 
     private fun renderEvidence() {
         val evidence = pendingEvidence?.observation
-        evidenceText.text = if (evidence == null) "No camera or Guide observation attached." else {
-            val origin = if (evidence.source == RouteEvidenceSource.CAMERA) "Camera observation" else "Earlier Guide observation"
+        evidenceText.text = if (evidence == null) "No observation attached." else {
+            val origin = evidence.source.title
             "$origin, ${date(evidence.capturedAtMillis)}.\n${evidence.summary}"
         }
     }
 
     private fun refreshReports(): List<RouteReport>? {
+        exchange.refresh()
         val reports = try {
             store.reports(graph.id)
         } catch (_: Exception) {
@@ -755,7 +802,7 @@ private class RoutePanel(private val host: ToolActivity) {
                 append("\n\n$title\n${report.kind.title}. Expires ${date(report.expiresAt)}.")
                 if (report.note.isNotBlank()) append(" ${report.note}")
                 report.evidence?.let { evidence ->
-                    val origin = if (evidence.source == RouteEvidenceSource.CAMERA) "Camera" else "Guide"
+                    val origin = evidence.source.title
                     append("\n$origin observation on ${date(evidence.capturedAtMillis)}.\n${evidence.summary}")
                 }
             }
@@ -767,6 +814,58 @@ private class RoutePanel(private val host: ToolActivity) {
         val edge = graph.findEdge(reportEdge.text.toString())
         if (edge == null) host.status("Choose a segment by its ID or description.")
         return edge
+    }
+
+    private fun startMotion() {
+        if (motion.running) { stopMotion(); host.status("Chair motion observation cancelled."); return }
+        if (graph.example || busy) return
+        if (gps.running) {
+            val match = latestMatch
+            if (match == null || !match.segmentConfident ||
+                SystemClock.elapsedRealtime() - match.fixElapsedMillis !in 0L..RouteProgressMatcher.MAX_FIX_AGE_MILLIS) {
+                host.status("Waiting for an unambiguous GPS segment. Stop GPS to select a segment manually.")
+                return
+            }
+            useMatchedSegment()
+        }
+        val edge = selectedReportEdge() ?: return
+        clearEvidence()
+        motionTarget = EvidenceTarget(graph.id, edge.id)
+        motionUsesGps = gps.running
+        motionButton.text = "Cancel wheelchair motion observation"
+        host.status("Observing chair motion on ${edge.title} for up to 15 seconds.")
+        motion.start()
+    }
+
+    private fun stopMotion() {
+        motion.stop()
+        motionTarget = null
+        motionUsesGps = false
+        motionButton.text = "Observe wheelchair motion"
+    }
+
+    private fun onMotion(candidate: SurfaceSuggestion?, message: String) {
+        val target = motionTarget
+        val match = latestMatch
+        val located = !motionUsesGps || gps.running && match != null && match.segmentConfident &&
+            SystemClock.elapsedRealtime() - match.fixElapsedMillis in 0L..RouteProgressMatcher.MAX_FIX_AGE_MILLIS
+        stopMotion()
+        if (candidate == null || target == null || !targetCurrent(target) || !located) {
+            host.status(if (located) message else "The map match changed. No suggestion was attached.")
+            return
+        }
+        val observedAt = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - candidate.centreMs)
+        reportKind.setSelection(reportKinds.indexOf(candidate.kind))
+        pendingEvidence = PendingEvidence(target, RouteReportEvidence(RouteEvidenceSource.CHAIR_MOTION, observedAt, message))
+        confirmed.isChecked = false
+        renderEvidence()
+        host.result("$message Confirm the segment and condition yourself before saving.")
+    }
+
+    private val RouteEvidenceSource.title: String get() = when (this) {
+        RouteEvidenceSource.CAMERA -> "Camera"
+        RouteEvidenceSource.GUIDE -> "Guide"
+        RouteEvidenceSource.CHAIR_MOTION -> "Wheelchair motion"
     }
 
     private fun saveReport() {
@@ -784,7 +883,7 @@ private class RoutePanel(private val host: ToolActivity) {
             clearEvidence()
             clearRoute()
             refreshReports()
-            RouteGuideContext.updateReport(graph.id, edge.id, report, now)
+            RouteGuideContext.updateReport(graph.id, edge.id, store.reports(graph.id, now).guideReport(edge.id, now), now)
             refreshGuideContextText()
             host.result("Confirmed local report saved for ${edge.id}. Expires ${date(report.expiresAt)}.")
         } catch (_: Exception) {
@@ -794,8 +893,10 @@ private class RoutePanel(private val host: ToolActivity) {
 
     private fun editReport() {
         val edge = selectedReportEdge() ?: return
-        val reports = refreshReports() ?: return
-        val report = reports.firstOrNull { it.edgeId == edge.id }
+        val own = runCatching { store.ownReports(graph.id) }.getOrElse {
+            host.status("Could not read your local observations."); return
+        }.filter { it.edgeId == edge.id }
+        val report = own.firstOrNull { it.kind == reportKinds[reportKind.selectedItemPosition] } ?: own.firstOrNull()
         if (report == null) {
             host.status("No active report for ${edge.id}.")
             return
@@ -813,8 +914,10 @@ private class RoutePanel(private val host: ToolActivity) {
 
     private fun removeReport() {
         val edge = selectedReportEdge() ?: return
-        val reports = refreshReports() ?: return
-        if (reports.none { it.edgeId == edge.id }) {
+        val own = runCatching { store.ownReports(graph.id) }.getOrElse {
+            host.status("Could not read your local observations."); return
+        }
+        if (own.none { it.edgeId == edge.id }) {
             host.status("No active report for ${edge.id}.")
             return
         }
@@ -824,9 +927,10 @@ private class RoutePanel(private val host: ToolActivity) {
             note.text.clear()
             clearRoute()
             refreshReports()
-            RouteGuideContext.updateReport(graph.id, edge.id, null, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            RouteGuideContext.updateReport(graph.id, edge.id, store.reports(graph.id, now).guideReport(edge.id, now), now)
             refreshGuideContextText()
-            host.result("Local report removed for ${edge.id}.")
+            host.result("Your reports for ${edge.id} were removed.")
         } catch (_: Exception) {
             host.status("Could not remove the local report. Try again.")
         }

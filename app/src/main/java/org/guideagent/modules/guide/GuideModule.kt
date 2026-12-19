@@ -31,6 +31,7 @@ import org.guideagent.modules.extended.GuideRouteHandoff
 import org.guideagent.modules.extended.GuideRouteNavigator
 import org.guideagent.modules.extended.RouteContextSource
 import org.guideagent.modules.extended.RouteGuideContext
+import org.guideagent.modules.extended.GuideHazardDrafts
 import org.guideagent.modules.extended.RouteProfile
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -83,6 +84,7 @@ class GuideModule(
         stop()
         objective = requested
         RecentGuideScene.clear()
+        GuideHazardDrafts.clear()
         val token = generation
         var created: Session? = null
         try {
@@ -221,11 +223,11 @@ class GuideModule(
                 "GPS-estimated" else "Manually selected"
             return FeedbackEvent("route-advisory-${route.segmentId}", Priority.INFO,
                 "$segmentSource route segment, ${route.segmentName}. Reported condition: $detail. Verify on site.",
-                0.35f, Haptic.NONE)
+                0.35f, Haptic.DISTANT)
         }
         val key = route.maneuverKey ?: return null
         val message = route.maneuverText ?: return null
-        return FeedbackEvent(key, Priority.INFO, message, 0.3f, Haptic.NONE)
+        return FeedbackEvent(key, Priority.INFO, message, 0.3f, if (route.upcomingHazard) Haptic.DISTANT else Haptic.NONE)
     }
 
     private inner class GuideRenderer(
@@ -237,6 +239,7 @@ class GuideModule(
         private var detector: GuideObjectDetector? = null
         private val depthWorker = GuidelineDepthWorker(activity)
         private val risk = GuideRisk()
+        private val closingTracker = ClosingObstacleTracker()
         private val geometry = GuideGeometry()
         private var lastFrame = 0L
         private var lastProcessed = 0L
@@ -402,6 +405,7 @@ class GuideModule(
                     point.world[1] - (floorHeight ?: pose.ty()), row)
             }
             val obstacles = mutableListOf<Obstacle>()
+            val metricDetections = mutableListOf<Pair<GuideDetection, Float>>()
             val observations = detections.map { item ->
                 val metres = sampler.objectDistance(item.left, item.top, item.right, item.bottom)
                 if (metres != null) {
@@ -410,6 +414,7 @@ class GuideModule(
                         abs(centre.lateral) <= envelope.clearanceWidth / 2f + 0.15f || item.inImagePath
                         else item.inImagePath
                     obstacles += Obstacle(item.label, item.direction, metres, inPath)
+                    metricDetections += item to metres
                 }
                 // The scene memory uses direct ARCore depth or no distance. Neural estimates stay advisory.
                 SceneObservation(item.label, item.direction, if (estimated) null else metres)
@@ -430,6 +435,10 @@ class GuideModule(
                     obstacles += Obstacle("possible obstruction", directionFromCenter(x), close.sorted()[close.size / 2], true)
             }
             if (sampler.validPoints < 3) return false
+            if (estimated) closingTracker.reset() else {
+                val times = closingTracker.update(metricDetections, frame.timestamp / 1_000_000L)
+                for (i in times.indices) obstacles[i] = obstacles[i].copy(ttcSeconds = times[i])
+            }
             RecentGuideScene.publish(capturedAt, now, observations)
             if (!estimated) missingSince = 0L
             depthQuality = if (estimated) "Calibrated model estimate" else "Direct metric depth"
@@ -437,6 +446,7 @@ class GuideModule(
                 geometry.assess(groundPoints, floorHeight != null, envelope, (objective as? GuideObjective.Heading)?.direction)
             else null
             if (guide == null) geometry.reset()
+            guide?.confirmedTerrain?.let { GuideHazardDrafts.remember(it, RouteGuideContext.snapshot(now, capturedAt), now, capturedAt) }
             val obstacle = risk.prioritize(obstacles, false, runtime.profile.sensitivity, envelope.stopRange, estimated)
             val highestRisk = listOfNotNull(obstacle, guide?.hazardEvent).maxWithOrNull(
                 compareBy<FeedbackEvent> { it.priority }.thenBy { it.risk })
@@ -498,6 +508,7 @@ class GuideModule(
         }
 
         private fun processRelative(detections: List<GuideDetection>, map: InverseDepthMap?, capturedAt: Long, now: Long) {
+            closingTracker.reset()
             risk.prioritize(emptyList(), false, runtime.profile.sensitivity)
             geometry.reset()
             depthQuality = if (map != null) "Relative camera depth" else depthWorker.status
@@ -509,6 +520,7 @@ class GuideModule(
         }
 
         private fun unavailable(now: Long) {
+            closingTracker.reset()
             if (missingSince == 0L) missingSince = now
             geometry.reset()
             depthQuality = "Tracking or depth unavailable"

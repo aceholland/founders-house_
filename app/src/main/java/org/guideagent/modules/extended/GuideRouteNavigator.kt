@@ -18,10 +18,11 @@ internal class GuideRouteSelection private constructor(
     private val plan: RoutePlan,
     val preferences: RoutePreferences,
     private val segmentIds: Set<String>,
-    private val reports: Map<String, RouteReport>,
+    private val reports: List<RouteReport>,
     private val matcher: RouteProgressMatcher
 ) {
     private var approachStep: Int? = null
+    private val hazardBeacon = HazardDistanceCallouts()
 
     fun prepareContext() { RouteGuideContext.retainManualForRoute(graphId, segmentIds) }
 
@@ -47,19 +48,24 @@ internal class GuideRouteSelection private constructor(
             approaching -> "approach"
             else -> "segment"
         }
-        val key = "route-$graphId-${match.stepIndex}-$band"
+        val upcoming = next?.takeIf { approaching }?.let { reports.guideReport(it.edge.id, nowMillis) }
+        val distanceHint = upcoming?.let { hazardBeacon.distance("${it.edgeId}/${it.kind}", match.distanceToStepEndMeters, match.accuracyMeters) }
+        if (upcoming == null) hazardBeacon.reset()
+        val key = "route-$graphId-${match.stepIndex}-$band-${upcoming?.kind?.name.orEmpty()}"
         val text = when (band) {
             "destination" -> "GPS estimates you are near the mapped destination. Confirm the destination in your surroundings."
-            "approach" -> "Upcoming map cue. ${match.nextTurn?.title ?: "Mapped path approaches the next segment"}. " +
+            "approach" -> if (upcoming != null) {
+                "Reported ${upcoming.kind.title.lowercase()} on ${next!!.edge.title}. Its mapped segment starts about $distanceHint meters ahead. Check your surroundings."
+            } else "Upcoming map cue. ${match.nextTurn?.title ?: "Mapped path approaches the next segment"}. " +
                 "Next mapped segment ${next!!.edge.title}. Check your surroundings before changing direction."
             else -> "GPS estimates the current mapped segment is ${step.edge.title}. Check your surroundings."
         }
-        val report = reports[step.edge.id]?.let { RouteGuideHazard.fromReport(it, nowMillis) }
+        val report = reports.guideReport(step.edge.id, nowMillis)?.let { RouteGuideHazard.fromReport(it, nowMillis) }
         val snapshot = RouteGuideSnapshot(graphId, step.edge.id, step.edge.title, preferences.profile,
             preferences.minimumWidthMeters, step.mappedWidthMeters, report, match.progressMeters, match.remainingMeters,
             RouteContextSource.GPS_FIX, match.accuracyMeters, match.fixElapsedMillis, heading = bearingName(match.bearingDegrees),
             nextSegmentName = next?.edge?.title, nextTurn = match.nextTurn, maneuverKey = key, maneuverText = text,
-            ownerToken = ownerToken)
+            ownerToken = ownerToken, upcomingHazard = upcoming != null, upcomingExpiresAtMillis = upcoming?.expiresAt)
         return GuideRouteUpdate(snapshot, key, text)
     }
 
@@ -71,11 +77,30 @@ internal class GuideRouteSelection private constructor(
                 }) return null
             val matcher = RouteProgressMatcher.create(graph, plan) ?: return null
             val pathEdges = plan.steps.map { it.edge.id }.toSet()
-            val applicableReports = reports.filter { it.edgeId in pathEdges }.groupBy { it.edgeId }
-                .mapValues { (_, entries) -> entries.maxBy { it.confirmedAt } }
+            val applicableReports = reports.filter { it.edgeId in pathEdges }
             return GuideRouteSelection(graph.id, plan, preferences, pathEdges, applicableReports, matcher)
         }
     }
+}
+
+/* Adapted from microsoft/soundscape BeaconUpdateFilter.swift, copyright Microsoft Corporation (MIT).
+ * Use along-route progress with an accuracy floor. Reversing or wobbling around a threshold
+ * cannot repeat the same range of warnings while this approach remains active.
+ */
+internal class HazardDistanceCallouts {
+    private var target: String? = null
+    private var lastRange = 0.0
+
+    fun distance(key: String, remaining: Double, accuracy: Double): Int {
+        val step = maxOf(accuracy * 2, 5.0 + remaining.coerceIn(0.0, 40.0) * 0.25)
+        if (target != key || lastRange - remaining >= step) {
+            target = key
+            lastRange = remaining
+        }
+        return (kotlin.math.round(lastRange / 5) * 5).toInt().coerceAtLeast(5)
+    }
+
+    fun reset() { target = null }
 }
 
 /** A one-use in-memory offer with a monotonic deadline. No position or journey history is recorded. */

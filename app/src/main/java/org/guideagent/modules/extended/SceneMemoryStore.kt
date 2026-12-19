@@ -23,10 +23,10 @@ internal data class SavedSighting(
 internal fun sightingDescription(summary: String, note: String): String =
     if (note.isBlank()) summary else "$summary\nYour note. $note"
 
-/** Private, separate text-only storage. Saving is disabled until the user opts in. */
-internal class SceneMemoryStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "scene_memory.db", null, 2) {
-    private val preferences = context.applicationContext.getSharedPreferences("scene_memory", Context.MODE_PRIVATE)
+/** Confirmed text observations and their optional local search vectors share the same deletion lifetime. */
+internal class SceneMemoryStore(context: Context, storageName: String = "scene_memory") :
+    SQLiteOpenHelper(context.applicationContext, "$storageName.db", null, 3) {
+    private val preferences = context.applicationContext.getSharedPreferences(storageName, Context.MODE_PRIVATE)
 
     val enabled: Boolean get() = preferences.getBoolean("enabled", false)
 
@@ -44,14 +44,22 @@ internal class SceneMemoryStore(context: Context) :
                 place TEXT NOT NULL,
                 summary TEXT NOT NULL,
                 note TEXT NOT NULL,
-                source TEXT
+                source TEXT,
+                embedding_model TEXT,
+                summary_embedding BLOB
             )
         """.trimIndent())
         createObservations(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        check(oldVersion == 1 && newVersion == 2) { "Unsupported scene memory schema version" }
+        check(oldVersion in 1..2 && newVersion == 3) { "Unsupported scene memory schema version" }
+        if (oldVersion == 1) recoverLegacyObservations(db)
+        db.execSQL("ALTER TABLE sightings ADD COLUMN embedding_model TEXT")
+        db.execSQL("ALTER TABLE sightings ADD COLUMN summary_embedding BLOB")
+    }
+
+    private fun recoverLegacyObservations(db: SQLiteDatabase) {
         db.execSQL("ALTER TABLE sightings ADD COLUMN source TEXT")
         createObservations(db)
         val recovered = db.query("sightings", arrayOf("id", "captured_at", "summary"), null,
@@ -84,10 +92,10 @@ internal class SceneMemoryStore(context: Context) :
         """.trimIndent())
     }
 
-    fun save(place: String, snapshot: SceneSnapshot, note: String): Boolean {
+    fun save(place: String, snapshot: SceneSnapshot, note: String): Long? {
         val label = place.trim()
         val userNote = note.trim()
-        if (!enabled || label.isEmpty() || label.length > 80 || userNote.length > 160) return false
+        if (!enabled || label.isEmpty() || label.length > 80 || userNote.length > 160) return null
         val values = ContentValues().apply {
             put("captured_at", snapshot.capturedAtMillis)
             put("place", label)
@@ -101,10 +109,24 @@ internal class SceneMemoryStore(context: Context) :
             val id = db.insertOrThrow("sightings", null, values)
             insertObservations(db, id, snapshot)
             db.setTransactionSuccessful()
-            return true
+            return id
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun vector(id: Long): FloatArray? = readableDatabase.query("sightings", arrayOf("summary_embedding"),
+        "id = ? AND embedding_model = ?", arrayOf(id.toString(), SceneVectors.MODEL), null, null, null).use { row ->
+        if (!row.moveToFirst() || row.isNull(0)) null else SceneVectors.decode(row.getBlob(0))
+    }
+
+    fun storeVector(id: Long, vector: FloatArray) {
+        if (!enabled) return
+        val data = SceneVectors.encode(vector) ?: return
+        writableDatabase.update("sightings", ContentValues().apply {
+            put("embedding_model", SceneVectors.MODEL)
+            put("summary_embedding", data)
+        }, "id = ?", arrayOf(id.toString()))
     }
 
     fun find(query: String = ""): List<SavedSighting> {

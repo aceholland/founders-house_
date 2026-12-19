@@ -432,6 +432,11 @@ class MainActivity : Activity() {
         })
         ui.addBlock(controls, ui.card().apply {
             addView(ui.label("Hands-free gestures", 21, ui.primary, true))
+            addView(ui.checkBox("Click after moving the pointer and holding it still", runtime.profile.dwellClick).apply {
+                setOnCheckedChangeListener { _, enabled -> save(runtime.profile.copy(dwellClick = enabled)) }
+            })
+            addSlider(this, "Pointer dwell time", 19, (runtime.profile.dwellMs - 600) / 100,
+                { "${600 + 100*it} ms" }) { save(runtime.profile.copy(dwellMs = 600 + 100*it)) }
             addSlider(this, "Gesture size", 70, (runtime.profile.gestureSize * 100).toInt() - 15,
                 { "${it + 15}%" }) { save(runtime.profile.copy(gestureSize = (it + 15) / 100f)) }
             addSlider(this, "Gesture hold time", 13, (runtime.profile.holdMs - 200) / 100,

@@ -14,10 +14,6 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import com.google.mediapipe.tasks.audio.audioclassifier.AudioClassifier
-import com.google.mediapipe.tasks.audio.core.RunningMode
-import com.google.mediapipe.tasks.components.containers.AudioData
-import com.google.mediapipe.tasks.core.BaseOptions
 import org.guideagent.core.AgentRuntime
 import org.guideagent.core.FeedbackEvent
 import org.guideagent.core.Haptic
@@ -44,12 +40,13 @@ class SoundModule(
     private var captureTimeout: Runnable? = null
 
     fun start() = startSession(null)
+    internal fun startWithWakeWord(phrase: NamePhrase) = startSession(null, phrase)
 
     /** Captures one example using the same classifier and microphone as monitoring. */
     internal fun captureExample(complete: (SoundCaptureResult) -> Unit) = startSession(complete)
 
     @SuppressLint("MissingPermission")
-    private fun startSession(capture: ((SoundCaptureResult) -> Unit)?) {
+    private fun startSession(capture: ((SoundCaptureResult) -> Unit)?, phrase: NamePhrase? = null) {
         stop()
         val token = generation
         status("Loading offline sound model…")
@@ -65,7 +62,8 @@ class SoundModule(
         }
         worker.execute {
             var record: AudioRecord? = null
-            var classifier: AudioClassifier? = null
+            var classifier: YamnetClassifier? = null
+            var wake: SharedMicWakeWord? = null
             var example: SoundSample? = null
             var failed = false
             try {
@@ -75,12 +73,7 @@ class SoundModule(
                     .getOrNull() else emptyList()
                 val customAlerts = CustomSoundAlerts(CustomSoundMatcher(saved.orEmpty()))
                 var customAvailable = customAlerts.hasSounds
-                classifier = AudioClassifier.createFromOptions(appContext,
-                    AudioClassifier.AudioClassifierOptions.builder()
-                        .setBaseOptions(BaseOptions.builder().setModelAssetPath("yamnet.tflite").build())
-                        .setRunningMode(RunningMode.AUDIO_CLIPS)
-                        .setMaxResults(521)
-                        .build())
+                classifier = YamnetClassifier(appContext)
                 if (token != generation) return@execute
                 val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT)
@@ -104,10 +97,15 @@ class SoundModule(
                 }
 
                 val block = ShortArray(HOP)
+                if (phrase != null) wake = SharedMicWakeWord(appContext, phrase,
+                    ready = { post(token) { status("Listening for environmental sounds and your English wake phrase.") } },
+                    notifyMatch = { post(token) {
+                        runtime.feedback.replace("sound-phrase", listOf(FeedbackEvent("name-heard", Priority.INFO,
+                            "Your name or phrase was heard.", 0.2f, Haptic.TOUCH_ATTENTION)))
+                        main.postDelayed({ if (token == generation) runtime.feedback.clear("sound-phrase") }, 2_500L)
+                    } },
+                    unavailable = { post(token) { status("Wake phrase unavailable. Environmental sound monitoring continues.") } })
                 val samples = FloatArray(WINDOW)
-                val format = AudioData.AudioDataFormat.builder()
-                    .setNumOfChannels(1).setSampleRate(RATE.toFloat()).build()
-                val data = AudioData.create(format, WINDOW)
                 val alerts = SoundAlerts()
                 var filled = 0
                 var capturedWindows = 0
@@ -119,21 +117,12 @@ class SoundModule(
                         read += count
                     }
                     if (token != generation) break
+                    wake?.offer(block)
                     samples.copyInto(samples, 0, HOP, WINDOW)
                     for (i in block.indices) samples[WINDOW - HOP + i] = block[i] / 32768f
                     filled = (filled + HOP).coerceAtMost(WINDOW)
                     if (filled < WINDOW) continue
-                    data.load(samples)
-                    val result = classifier.classify(data)
-                    val scores = mutableMapOf<String, Float>()
-                    result.classificationResults().forEach { classification ->
-                        classification.classifications().forEach { head ->
-                            head.categories().forEach { category ->
-                                val label = category.categoryName()
-                                scores[label] = maxOf(scores[label] ?: 0f, category.score())
-                            }
-                        }
-                    }
+                    val scores = classifier.scores(samples)
                     val now = SystemClock.elapsedRealtime()
                     val sample = when {
                         capture != null -> SoundFeature.fromWindow(scores, samples)
@@ -161,6 +150,7 @@ class SoundModule(
             } catch (_: RuntimeException) {
                 failed = true
             } finally {
+                wake?.close()
                 synchronized(microphoneLock) {
                     runCatching { record?.stop() }
                     microphone = null
@@ -200,6 +190,7 @@ class SoundModule(
             runCatching { microphone?.stop() }
         }
         runtime.feedback.clear("sound")
+        runtime.feedback.clear("sound-phrase")
     }
 
     private fun clearCaptureTimeout() {
@@ -221,7 +212,7 @@ class SoundModule(
 
     companion object {
         private const val RATE = 16_000
-        private const val WINDOW = 15_600
+        private const val WINDOW = YamnetClassifier.SAMPLES
         private const val HOP = WINDOW / 2
         private const val CAPTURE_WINDOWS = 9
     }

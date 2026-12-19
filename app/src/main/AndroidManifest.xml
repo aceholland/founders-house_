@@ -29,6 +29,7 @@
         <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:node="remove" />
         <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove" />
         <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <service android:name=".assistant.TextModelService" android:exported="false" android:process=":language" />
         <activity android:name=".ui.ToolActivity" android:exported="false"
             android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.MainActivity" android:exported="true"

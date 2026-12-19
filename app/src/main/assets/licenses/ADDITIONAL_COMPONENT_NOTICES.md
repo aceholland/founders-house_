@@ -1,5 +1,9 @@
 # Additional third-party notices for Guide Agent
 
+## Collaborative Guide and Stories
+
+The MIT notices for Curbcut's model, preprocessing and test data, Microsoft's Soundscape distance callout method and Ajay Gujja's Kahani reading flow accompany this file as [Curbcut](Curbcut-MIT.txt), [Soundscape](Soundscape-MIT.txt) and [Kahani](Kahani-MIT.txt). The bundled Bengaluru pedestrian data is © OpenStreetMap contributors and is distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Its source and modifications are in [the map notice](../maps/NOTICE.txt).
+
 The following notices accompany the on-device OCR, speech and sign features. The complete Apache License 2.0 is supplied in [Apache-2.0.txt](Apache-2.0.txt) for the components using that license. The accompanying files reproduce upstream notices and license texts.
 
 ## OCR and language data

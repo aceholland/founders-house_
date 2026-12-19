@@ -234,12 +234,21 @@ class ToolActivity : Activity() {
     }
 
     internal fun pickDocument(mimeType: String, callback: (Uri) -> Unit) {
+        documentPicker(Intent.ACTION_OPEN_DOCUMENT, mimeType, null, callback)
+    }
+
+    internal fun createDocument(mimeType: String, name: String, callback: (Uri) -> Unit) {
+        documentPicker(Intent.ACTION_CREATE_DOCUMENT, mimeType, name, callback)
+    }
+
+    private fun documentPicker(action: String, mimeType: String, name: String?, callback: (Uri) -> Unit) {
         documentResult = callback
         try {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            startActivityForResult(Intent(action).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = mimeType
                 putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                if (name != null) putExtra(Intent.EXTRA_TITLE, name)
             }, TOOL_DOCUMENT)
         } catch (_: RuntimeException) {
             documentResult = null

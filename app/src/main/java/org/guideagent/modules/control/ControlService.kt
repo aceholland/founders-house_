@@ -45,6 +45,7 @@ class ControlService : AccessibilityService() {
     private var stopButton: Button? = null
     private val main = Handler(Looper.getMainLooper())
     private var generation = 0
+    private val dwell = PointerDwell()
     private var actionSequence = 0
     private val screenGrant = ScreenReadGrant(SystemClock::elapsedRealtime)
     private val screenReadTask = Runnable { tryVerifiedScreenRead() }
@@ -148,6 +149,7 @@ class ControlService : AccessibilityService() {
     private fun onPointer(frame: PointerFrame?) {
         val view = cursor ?: return
         if (frame == null) {
+            dwell.reset()
             view.visible = false
             view.invalidate()
             runtime.reportControl(true, "Center your face to calibrate.")
@@ -158,7 +160,17 @@ class ControlService : AccessibilityService() {
         view.yFraction = frame.y
         view.invalidate()
         runtime.reportControl(true, "Control active. Hold a smile or head turn for the configured action.")
-        frame.action?.let { action -> execute(action, view.width * frame.x, view.height * frame.y) }
+        val x = view.width * frame.x
+        val y = view.height * frame.y
+        val settings = runtime.profile
+        if (frame.action != null || frame.gestureHeld || !settings.dwellClick ||
+            SystemClock.uptimeMillis() - frame.time !in 0L..400L || view.width == 0 || view.height == 0 ||
+            getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            dwell.reset()
+            frame.action?.let { action -> execute(action, x, y) }
+        } else if (dwell.update(x, y, 14f * resources.displayMetrics.density, settings.dwellMs, frame.time)) {
+            execute(GestureAction.CLICK, x, y)
+        }
     }
 
     private fun execute(action: GestureAction, x: Float, y: Float) {
@@ -305,6 +317,7 @@ class ControlService : AccessibilityService() {
     }
 
     fun stopControl() {
+        dwell.reset()
         generation++
         active = false
         camera?.close()

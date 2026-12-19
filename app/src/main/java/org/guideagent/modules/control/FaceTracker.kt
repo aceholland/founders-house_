@@ -10,15 +10,15 @@ import org.guideagent.core.GestureAction
 import org.guideagent.core.Profile
 import kotlin.math.abs
 
-data class PointerFrame(val x: Float, val y: Float, val action: GestureAction?)
+data class PointerFrame(val x: Float, val y: Float, val action: GestureAction?, val gestureHeld: Boolean, val time: Long)
 
 class FaceTracker {
     private var samples = 0
     private var neutralX = 0f
     private var neutralY = 0f
     private var neutralYaw = 0f
-    private var x = 0.5f
-    private var y = 0.5f
+    private val xFilter = PointerAxisFilter()
+    private val yFilter = PointerAxisFilter()
     private val smileGate = GestureGate()
     private val turnGate = GestureGate()
 
@@ -44,8 +44,8 @@ class FaceTracker {
 
         val targetX = (0.5f + (neutralX - head.x()) * 3.8f).coerceIn(0.025f, 0.975f)
         val targetY = (0.5f + (head.y() - neutralY) * 4f).coerceIn(0.025f, 0.975f)
-        x += (targetX - x) * 0.28f
-        y += (targetY - y) * 0.28f
+        val x = xFilter.update(targetX, now)
+        val y = yFilter.update(targetY, now)
         val shapes = result.faceBlendshapes().orElse(emptyList()).firstOrNull().orEmpty()
         val smile = shapes.filter { it.categoryName() == "mouthSmileLeft" || it.categoryName() == "mouthSmileRight" }
             .map { it.score() }.average().takeIf { it.isFinite() }?.toFloat() ?: 0f
@@ -57,7 +57,9 @@ class FaceTracker {
             turned -> settings.headTurn
             else -> null
         }
-        return PointerFrame(x, y, action?.takeUnless { it == GestureAction.NONE })
+        val gestureHeld = (settings.smile != GestureAction.NONE && smile >= settings.gestureSize * 0.65f) ||
+            (settings.headTurn != GestureAction.NONE && turn >= settings.gestureSize * 0.65f)
+        return PointerFrame(x, y, action?.takeUnless { it == GestureAction.NONE }, gestureHeld, now)
     }
 
     fun reset() {
@@ -65,8 +67,8 @@ class FaceTracker {
         neutralX = 0f
         neutralY = 0f
         neutralYaw = 0f
-        x = 0.5f
-        y = 0.5f
+        xFilter.reset()
+        yFilter.reset()
         smileGate.reset()
         turnGate.reset()
     }

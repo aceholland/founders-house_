@@ -40,7 +40,9 @@ class ProfileStore internal constructor(
             guideWidthCm = cursor.getInt(cursor.getColumnIndexOrThrow("guide_width_cm")).coerceIn(40, 160),
             guideMountCm = cursor.getInt(cursor.getColumnIndexOrThrow("guide_mount_cm")).coerceIn(45, 160),
             spatialTones = cursor.flag("spatial_tones"),
-            brailleAlerts = cursor.flag("braille_alerts")
+            brailleAlerts = cursor.flag("braille_alerts"),
+            dwellClick = cursor.flag("dwell_click"),
+            dwellMs = cursor.getInt(cursor.getColumnIndexOrThrow("dwell_ms")).coerceIn(600, 2500)
         )
     }
 
@@ -113,6 +115,8 @@ class ProfileStore internal constructor(
         put("guide_mount_cm", profile.guideMountCm)
         put("spatial_tones", profile.spatialTones)
         put("braille_alerts", profile.brailleAlerts)
+        put("dwell_click", profile.dwellClick)
+        put("dwell_ms", profile.dwellMs)
     }
 
     private fun Cursor.string(column: String) = getString(getColumnIndexOrThrow(column))

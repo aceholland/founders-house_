@@ -263,6 +263,19 @@ private fun buildTextScanner(host: ToolActivity, kiosk: Boolean): LinearLayout {
         }
     }
     if (!kiosk) {
+        root.addView(ui.button("Open a local text document", false) {
+            host.stopCamera()
+            generation.incrementAndGet()
+            capture.set(false)
+            running = false
+            host.pickDocument("text/plain") { uri ->
+                runCatching { readLocalText(host, uri, MAX_READING * 4).also {
+                    require(it.length <= MAX_READING && it.isNotBlank()) { "Choose text up to 16,000 characters." }
+                } }.onSuccess { extracted.setText(it); confidence.text = ""; host.status("Text document opened.") }
+                    .onFailure { host.status("Choose a local UTF-8 text document of up to 16,000 characters.") }
+            }
+        })
+        ui.addBlock(root, readingCompanion(host, extracted) { request().language })
         root.addView(ui.button("Save edited text to assistant history", false) {
             val text = extracted.text.toString().trim()
             if (text.isBlank()) host.status("There is no text to save.")

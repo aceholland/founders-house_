@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="Guide Agent fictional practice fixture">
+  <node id="1" lat="0" lon="0"><tag k="name" v="Practice start"/></node>
+  <node id="2" lat="0" lon="0.001"><tag k="name" v="Practice junction"/></node>
+  <node id="3" lat="0.001" lon="0.001"><tag k="name" v="Practice finish"/></node>
+  <way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="footway"/><tag k="width" v="1.8"/><tag k="incline" v="0%"/><tag k="name" v="Practice entry path"/></way>
+  <way id="20"><nd ref="2"/><nd ref="3"/><tag k="highway" v="footway"/><tag k="width" v="1.8"/><tag k="incline" v="0%"/><tag k="name" v="Practice exit path"/></way>
+</osm>

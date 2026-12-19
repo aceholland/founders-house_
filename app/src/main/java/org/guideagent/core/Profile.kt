@@ -35,6 +35,8 @@ data class Profile(
     val guideWidthCm: Int = 70,
     val guideMountCm: Int = 100,
     val spatialTones: Boolean = false,
-    val brailleAlerts: Boolean = false
+    val brailleAlerts: Boolean = false,
+    val dwellClick: Boolean = false,
+    val dwellMs: Int = 1200
 )
 

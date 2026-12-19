@@ -39,7 +39,9 @@ internal data class RouteGuideSnapshot(
     val nextTurn: RouteMappedTurn? = null,
     val maneuverKey: String? = null,
     val maneuverText: String? = null,
-    val ownerToken: Long? = null
+    val ownerToken: Long? = null,
+    val upcomingHazard: Boolean = false,
+    val upcomingExpiresAtMillis: Long? = null
 )
 
 /** In-memory route advisory for Guide. No location request, file read or image transfer occurs here. */
@@ -75,8 +77,12 @@ internal object RouteGuideContext {
         value: RouteGuideSnapshot?, limit: Long, elapsedMillis: Long, nowMillis: Long
     ): RouteGuideSnapshot? {
         if (value == null || elapsedMillis - value.publishedElapsedMillis !in 0L..limit) return null
-        return if (value.reportedHazard?.let { nowMillis >= it.expiresAtMillis } == true) value.copy(reportedHazard = null)
-        else value
+        val current = value.reportedHazard?.takeIf { nowMillis < it.expiresAtMillis }
+        if (value.upcomingExpiresAtMillis?.let { nowMillis >= it } == true) {
+            return value.copy(reportedHazard = current, maneuverKey = null, maneuverText = null,
+                upcomingHazard = false, upcomingExpiresAtMillis = null)
+        }
+        return if (current === value.reportedHazard) value else value.copy(reportedHazard = current)
     }
 
     fun clear() { state.set(State(null, null)) }

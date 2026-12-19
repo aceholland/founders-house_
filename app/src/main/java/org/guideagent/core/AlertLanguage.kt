@@ -18,6 +18,10 @@ fun localizeAlert(event: FeedbackEvent, language: String): String {
         "guide-error" to "गाइड बंद हो गया है। अपनी छड़ी का उपयोग करें।"
     )
     static[event.key]?.let { return it }
+    if (event.key.startsWith("closing-")) {
+        val side = direction[event.key.substringAfter('-').lowercase()] ?: "सामने"
+        return "रुकिए, $side बाधा की दूरी घट रही है"
+    }
     if (event.key == "collision") {
         val side = direction.entries.firstOrNull { event.message.endsWith(it.key) }?.value ?: "सामने"
         return "रुकिए, $side बाधा"

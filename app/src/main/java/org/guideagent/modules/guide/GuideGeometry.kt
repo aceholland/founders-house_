@@ -42,7 +42,8 @@ internal data class GuideAssessment(
     val corridors: List<CorridorAssessment>,
     val hazardEvent: FeedbackEvent?,
     val alternative: Direction?,
-    val requestedDirection: Direction?
+    val requestedDirection: Direction?,
+    val confirmedTerrain: TerrainHazard? = null
 ) {
     fun optionsSummary(): String {
         if (hazardEvent?.priority == Priority.DANGER) return hazardEvent.message
@@ -103,7 +104,7 @@ internal class GuideGeometry {
         lastAlternative = alternative
         return GuideAssessment(corridors, event, alternative?.takeIf {
             alternativeFrames >= 3 && event?.priority != Priority.DANGER
-        }, intent)
+        }, intent, confirmed)
     }
 
     private fun assessCorridor(points: List<GroundPoint>, floorKnown: Boolean,

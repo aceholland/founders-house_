@@ -26,6 +26,39 @@ class RouteGuideContextTest {
         assertNull(RouteGuideContext.snapshot(100, 2000))
     }
 
+    @Test fun anApproachingReportExpiresEvenBetweenGpsFixes() {
+        val gps = snapshot(RouteContextSource.GPS_FIX, elapsed = 100).copy(
+            upcomingHazard = true, upcomingExpiresAtMillis = 2030,
+            maneuverKey = "next-edge", maneuverText = "Reported bump on next segment")
+        RouteGuideContext.publish(gps)
+        assertTrue(RouteGuideContext.snapshot(105, 2029)!!.upcomingHazard)
+        val expired = RouteGuideContext.snapshot(106, 2030)!!
+        assertFalse(expired.upcomingHazard)
+        assertNull(expired.maneuverText)
+        assertNull(expired.maneuverKey)
+        assertEquals(gps.segmentId, expired.segmentId)
+    }
+
+    @Test fun onlyAFreshAccurateGpsSegmentCanAttachAReviewableTerrainObservation() {
+        val terrain = org.guideagent.modules.guide.TerrainHazard(org.guideagent.modules.guide.TerrainKind.DROP,
+            org.guideagent.modules.guide.Direction.AHEAD, 1.4f)
+        val gps = snapshot(RouteContextSource.GPS_FIX, elapsed = 1000)
+        GuideHazardDrafts.clear()
+        try {
+            for (route in listOf(gps.copy(source = RouteContextSource.MANUAL_SELECTION),
+                gps.copy(gpsAccuracyMeters = 12.0), gps.copy(publishedElapsedMillis = 0))) {
+                GuideHazardDrafts.remember(terrain, route, 3500, 8000)
+                assertNull(GuideHazardDrafts.recent("graph", 3500))
+            }
+            GuideHazardDrafts.remember(terrain, gps, 3500, 8000)
+            val draft = GuideHazardDrafts.recent("graph", 3500)!!
+            assertEquals("segment", draft.edgeId)
+            assertEquals(RouteReportKind.LEVEL_CHANGE, draft.kind)
+            assertNull(GuideHazardDrafts.recent("other graph", 3500))
+            assertNull(GuideHazardDrafts.recent("graph", 123501))
+        } finally { GuideHazardDrafts.clear() }
+    }
+
     @Test fun reportExpiryAndUpdatesAreIndependentOfTheAdvisoryLifetime() {
         RouteGuideContext.publish(snapshot(RouteContextSource.MANUAL_SELECTION, elapsed = 101))
         val report = RouteReport("segment", RouteReportKind.BLOCKED, "Construction", 1000, 2500)

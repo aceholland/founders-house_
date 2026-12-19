@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** A brief, optional stereo cue. It never replaces the spoken or tactile danger alert. */
 internal class SpatialToneOutput(private val profile: () -> Profile) : FeedbackOutput {
@@ -21,15 +23,17 @@ internal class SpatialToneOutput(private val profile: () -> Profile) : FeedbackO
         runCatching {
             val rate = 16_000
             val frames = rate * 140 / 1000
-            val pcm = ShortArray(frames * 2)
+            val theta = abs(pan) * PI / 2
+            val delay = ((0.0875 / 343.0) * (theta + sin(theta)) * rate).roundToInt()
+            val pcm = ShortArray((frames + delay) * 2)
             val left = if (pan > 0f) 1f - pan * 0.75f else 1f
             val right = if (pan < 0f) 1f + pan * 0.75f else 1f
             val frequency = if (event.priority == Priority.WARNING) 620.0 else 440.0
             for (index in 0 until frames) {
                 val fade = minOf(1f, index / (rate * 0.012f), (frames - index - 1) / (rate * 0.020f))
                 val sample = sin(2 * PI * frequency * index / rate) * Short.MAX_VALUE * 0.11 * fade
-                pcm[index * 2] = (sample * left).toInt().toShort()
-                pcm[index * 2 + 1] = (sample * right).toInt().toShort()
+                pcm[(index + if (pan > 0) delay else 0) * 2] = (sample * left).toInt().toShort()
+                pcm[(index + if (pan < 0) delay else 0) * 2 + 1] = (sample * right).toInt().toShort()
             }
             val player = AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder()

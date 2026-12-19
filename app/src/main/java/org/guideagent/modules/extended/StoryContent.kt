@@ -4,7 +4,8 @@ import org.guideagent.modules.sign.signLabelKey
 
 internal const val MAX_STORY_TEXT = 8_000
 
-internal data class StoryDefinition(val title: String, val text: String)
+internal enum class ReadingLevel(val title: String) { SHORT("Starting to read"), INDEPENDENT("Independent reading") }
+internal data class StoryDefinition(val title: String, val text: String, val level: ReadingLevel = ReadingLevel.INDEPENDENT)
 
 /** Original short read-along stories for use without a download or account. */
 internal val ORIGINAL_STORIES = listOf(
@@ -34,8 +35,17 @@ internal val ORIGINAL_STORIES = listOf(
         मीरा ने कहा, नमस्ते। दोनों ने साथ में चित्र बनाए।
         छुट्टी के समय उन्होंने अपना खाना बाँटा।
         मीरा ने कहा, धन्यवाद। आज उसे एक नया दोस्त मिला।
-    """.trimIndent())
+    """.trimIndent(), ReadingLevel.SHORT),
+    StoryDefinition("Who is at school?", "Hello! A bird sits by the school. A cat sits by the door. The teacher waves. Hello, teacher!", ReadingLevel.SHORT),
+    StoryDefinition("घर की चिड़िया", "नमस्ते! घर में एक चिड़िया आई। माँ ने पानी रखा। चिड़िया ने पानी पिया। फिर वह उड़ गई।", ReadingLevel.SHORT)
 )
+
+internal fun adjacentStoryCaption(units: List<StoryUnit>, index: Int, forward: Boolean): Int? {
+    val current = units.getOrNull(index) ?: return null
+    if (forward) return (index+1 until units.size).firstOrNull { units[it].captionStart != current.captionStart }
+    val previous = (index-1 downTo 0).firstOrNull { units[it].captionStart != current.captionStart } ?: return null
+    return units.indexOfFirst { it.captionStart == units[previous].captionStart }
+}
 
 internal data class StoryUnit(val start: Int, val end: Int, val captionStart: Int, val captionEnd: Int, val key: String) {
     fun words(text: String) = text.substring(start, end)

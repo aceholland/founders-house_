@@ -139,10 +139,23 @@ internal enum class RouteReportKind(val title: String) {
     RAISED_CURB("Raised curb or missing ramp"),
     ROUGH_SURFACE("Rough surface"),
     STEEP_SLOPE("Steep slope, grade unmeasured"),
-    NARROW_PATH("Narrow path or restricted clearance")
+    NARROW_PATH("Narrow path or restricted clearance"),
+    BUMP("Bump or uneven transition"),
+    LEVEL_CHANGE("Kerb or abrupt level change"),
+    OVERHEAD("Overhead obstruction"),
+    OBSTRUCTION("Obstruction on the path")
 }
 
-internal enum class RouteEvidenceSource { CAMERA, GUIDE }
+internal enum class RouteEvidenceSource { CAMERA, GUIDE, CHAIR_MOTION }
+
+internal fun List<RouteReport>.guideReport(edgeId: String, now: Long): RouteReport? =
+    filter { it.edgeId == edgeId && it.activeAt(now) }.minWithOrNull(
+        compareBy<RouteReport> { when (it.kind) {
+            RouteReportKind.BLOCKED -> 0
+            RouteReportKind.STEPS, RouteReportKind.RAISED_CURB, RouteReportKind.LEVEL_CHANGE -> 1
+            RouteReportKind.STEEP_SLOPE, RouteReportKind.NARROW_PATH, RouteReportKind.OVERHEAD, RouteReportKind.OBSTRUCTION -> 2
+            RouteReportKind.ROUGH_SURFACE, RouteReportKind.BUMP -> 3
+        } }.thenByDescending { it.confirmedAt })
 
 /** Derived observations only. Camera pixels and device locations never form part of this record. */
 internal data class RouteReportEvidence(
@@ -199,7 +212,6 @@ internal object AccessibleRoutes {
         if (start == destination) return RoutePlan(emptyList(), 0.0)
 
         val local = reports.filter { it.activeAt(now) }.groupBy { it.edgeId }
-            .mapValues { (_, entries) -> entries.maxBy { it.confirmedAt } }
         val crossingNeighbors = mutableMapOf<String, MutableSet<String>>()
         val adjacentPaths = mutableSetOf<String>()
         for (edge in graph.edges) {
@@ -224,12 +236,12 @@ internal object AccessibleRoutes {
                 (edge.kind == RouteKind.CROSSING && ((from.curb == RouteCurb.NONE && from.id !in crossingJunctions) ||
                     (to.curb == RouteCurb.NONE && to.id !in crossingJunctions)))
             if (edge.direction != RouteDirection.REVERSE) {
-                evaluate(edge, from, to, edge.incline, unknownCurb, preferences, local[edge.id])?.let { step ->
+                evaluate(edge, from, to, edge.incline, unknownCurb, preferences, local[edge.id].orEmpty())?.let { step ->
                     adjacency.getOrPut(from.id) { mutableListOf() }.add(step)
                 }
             }
             if (edge.direction != RouteDirection.FORWARD) {
-                evaluate(edge, to, from, edge.incline?.unaryMinus(), unknownCurb, preferences, local[edge.id])?.let { step ->
+                evaluate(edge, to, from, edge.incline?.unaryMinus(), unknownCurb, preferences, local[edge.id].orEmpty())?.let { step ->
                     adjacency.getOrPut(to.id) { mutableListOf() }.add(step)
                 }
             }
@@ -270,28 +282,29 @@ internal object AccessibleRoutes {
         incline: Double?,
         unknownCurb: Boolean,
         preferences: RoutePreferences,
-        report: RouteReport?
+        reports: List<RouteReport>
     ): RouteStep? {
-        if (report?.kind == RouteReportKind.BLOCKED) return null
+        val kinds = reports.map { it.kind }.toSet()
+        if (RouteReportKind.BLOCKED in kinds) return null
         val wheelchairDenied = edge.wheelchairAccess == RouteWheelchairAccess.NO ||
             from.wheelchairAccess == RouteWheelchairAccess.NO || to.wheelchairAccess == RouteWheelchairAccess.NO
         if (preferences.profile.wheelchair && wheelchairDenied) return null
-        val hasSteps = edge.kind == RouteKind.STEPS || report?.kind == RouteReportKind.STEPS
+        val hasSteps = edge.kind == RouteKind.STEPS || RouteReportKind.STEPS in kinds
         if (hasSteps && !preferences.allowSteps) return null
-        val raisedCurb = from.curb.raised || to.curb.raised || report?.kind == RouteReportKind.RAISED_CURB
+        val raisedCurb = from.curb.raised || to.curb.raised || RouteReportKind.RAISED_CURB in kinds || RouteReportKind.LEVEL_CHANGE in kinds
         if (raisedCurb && !preferences.allowRaisedCurbs) return null
         if (incline != null && (incline > preferences.maxUphill || -incline > preferences.maxDownhill)) return null
 
         val mappedWidth = listOfNotNull(edge.widthMeters, from.widthMeters, to.widthMeters).minOrNull()
-        val narrowReport = report?.kind == RouteReportKind.NARROW_PATH
+        val narrowReport = RouteReportKind.NARROW_PATH in kinds
         val requiredWidth = preferences.minimumWidthMeters
         if (requiredWidth != null && mappedWidth != null && mappedWidth < requiredWidth) return null
         val unknownWidth = requiredWidth != null && (edge.widthMeters == null || narrowReport)
-        val unknownSlope = incline == null || report?.kind == RouteReportKind.STEEP_SLOPE
+        val unknownSlope = incline == null || RouteReportKind.STEEP_SLOPE in kinds
         if ((unknownSlope || unknownCurb || unknownWidth) && !preferences.allowUnknown) return null
 
         val rough = edge.surface in roughSurfaces ||
-            report?.kind == RouteReportKind.ROUGH_SURFACE
+            RouteReportKind.ROUGH_SURFACE in kinds || RouteReportKind.BUMP in kinds
         val limitedWheelchair = edge.wheelchairAccess == RouteWheelchairAccess.LIMITED ||
             from.wheelchairAccess == RouteWheelchairAccess.LIMITED || to.wheelchairAccess == RouteWheelchairAccess.LIMITED
         val warnings = buildList {
@@ -304,7 +317,7 @@ internal object AccessibleRoutes {
             if (limitedWheelchair) add("Map indicates limited wheelchair access")
             if (rough) add("Rough surface")
             if (edge.kind == RouteKind.SHARED_ROAD) add("Shared vehicle road")
-            report?.let { add("Local report: ${it.kind.title}${if (it.note.isBlank()) "" else " (${it.note})"}") }
+            reports.forEach { add("Local report: ${it.kind.title}${if (it.note.isBlank()) "" else " (${it.note})"}") }
         }
         var cost = edge.lengthMeters * (1 + abs(incline ?: 0.0) * preferences.profile.gradePenalty)
         if (hasSteps) cost += 25
@@ -314,6 +327,7 @@ internal object AccessibleRoutes {
         if (unknownWidth || narrowReport) cost += edge.lengthMeters
         if (limitedWheelchair && preferences.profile.wheelchair) cost += edge.lengthMeters * 0.5
         if (rough) cost += edge.lengthMeters * 0.75
+        if (RouteReportKind.OBSTRUCTION in kinds || RouteReportKind.OVERHEAD in kinds) cost += edge.lengthMeters
         if (edge.kind == RouteKind.SHARED_ROAD) cost += edge.lengthMeters * 2
         return RouteStep(edge, from.id, to.id, incline, warnings, cost, mappedWidth)
     }

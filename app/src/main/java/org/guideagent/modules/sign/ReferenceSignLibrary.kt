@@ -3,7 +3,10 @@ package org.guideagent.modules.sign
 import android.content.Context
 import org.json.JSONArray
 
-internal data class ReferenceSign(val label: String, val assetPath: String, val durationMs: Int)
+internal data class ReferenceSign(val label: String, val assetPath: String, val durationMs: Int,
+                                  val documentUri: String? = null) {
+    val sourceTitle get() = if (documentUri == null) "INCLUDE reference" else "Personal phrase video"
+}
 
 /** Bundled, labelled reference video entries from the original INCLUDE dataset. */
 internal object ReferenceSignLibrary {

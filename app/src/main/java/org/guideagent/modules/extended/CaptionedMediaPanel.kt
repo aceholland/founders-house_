@@ -23,9 +23,10 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
     private val ui = host.ui
     private val main = Handler(Looper.getMainLooper())
     private val learned = SignTemplateStore(host).load().orEmpty().associateBy { signLabelKey(it.label) }
-    private val references = ReferenceSignLibrary.captionIndex(ReferenceSignLibrary.load(host))
+    private var references = playbackReferences(host)
     val view = ui.card()
     private var source: Uri? = null
+    private var lesson = false
     private var cues = emptyList<MediaCaption>()
     private var duration = 0
     private var position = 0
@@ -75,6 +76,19 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
     init {
         view.addView(ui.label("Signs over local video", 23, ui.primary, true))
         view.addView(ui.label("Choose a video on your phone and its matching SRT or WebVTT captions. An exact taught phrase or INCLUDE reference sign can play in a window over the video. All other cues remain readable captions.", 17, ui.secondary))
+        view.addView(ui.button("Open classroom practice video", false) {
+            releasePlayer()
+            captionGeneration++
+            source = null
+            lesson = true
+            position = 0
+            duration = 0
+            cues = host.assets.open("lesson/school.vtt").bufferedReader().use { parseMediaCaptions(it.readText()) }.orEmpty()
+            selection.text = "Meeting at school · 20-second vocabulary lesson"
+            captionSelection.text = "Four timed captions with matching ISL vocabulary videos."
+            updateAt(0)
+            togglePlay()
+        })
         view.addView(ui.button("Choose local video", false, ::selectVideo))
         view.addView(selection)
         view.addView(ui.button("Choose caption file", false, ::selectCaptions))
@@ -125,12 +139,13 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
     private fun selectVideo() {
         releasePlayer()
         host.pickDocument("video/*") { uri ->
-            if (source != null && source != uri) {
+            if (lesson || source != null && source != uri) {
                 captionGeneration++
                 cues = emptyList()
                 captionSelection.text = "Choose captions matching the new video."
             }
             source = uri
+            lesson = false
             duration = 0
             position = 0
             selection.text = "Video selected. Choose Play to open it."
@@ -193,13 +208,14 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
             updateControls()
             return
         }
-        val uri = source ?: return
+        val uri = source
+        if (uri == null && !lesson) return
         val token = ++generation
         loading = true
         updateControls()
         host.status("Opening local video…")
-        video.loadDocument(uri, onPrepared = { length ->
-            if (token != generation) return@loadDocument
+        val prepared: (Int) -> Unit = prepared@{ length ->
+            if (token != generation) return@prepared
             duration = length.coerceAtLeast(0)
             loading = false
             if (position >= duration) position = 0
@@ -212,7 +228,8 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
                 host.status("Local video playing with captions.")
             }
             updateControls()
-        }, onEnd = {
+        }
+        val ended = {
             if (token == generation) {
                 playbackActive = false
                 stopTicking()
@@ -220,7 +237,8 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
                 updateControls()
                 host.status("Video finished.")
             }
-        }, onError = {
+        }
+        val failed = {
             if (token == generation) {
                 loading = false
                 playbackActive = false
@@ -228,7 +246,9 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
                 updateControls()
                 host.status("This video could not be played on the phone.")
             }
-        })
+        }
+        if (lesson) video.loadAsset("lesson/school.mp4", false, prepared, ended, failed)
+        else video.loadDocument(requireNotNull(uri), false, prepared, ended, failed)
     }
 
     private fun startTicking() {
@@ -263,6 +283,12 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
 
     fun stop() = releasePlayer()
 
+    fun refreshReferences() {
+        clearReference()
+        references = playbackReferences(host)
+        updateAt(position)
+    }
+
     private fun updateAt(time: Int) {
         position = time.coerceAtLeast(0)
         elapsed.text = if (duration > 0) "${clockText(position)} / ${clockText(duration)}" else clockText(position)
@@ -282,7 +308,7 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
             skeleton.visibility = View.VISIBLE
             skeleton.showAt(sign.examples.first(), captionFraction(cue, position.toLong()))
             if (cueStatus.text.toString() != "Matching taught sign") cueStatus.text = "Matching taught sign"
-        } else if (cue != null && reference != null && showSigns.isChecked && source != null) {
+        } else if (cue != null && reference != null && showSigns.isChecked && (lesson || source != null)) {
             clearSkeleton()
             updateReference(cue, reference)
         } else {
@@ -320,7 +346,7 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
             failedReference = null
             lastReferenceSeek = 0
             referenceOverlay.visibility = View.VISIBLE
-            referenceOverlay.loadAsset(reference.assetPath, autoplay = false,
+            referenceOverlay.loadSign(reference, autoplay = false,
                 onPrepared = { if (referenceCue == cue) syncReference(cue, force = true) },
                 onError = {
                     if (referenceCue == cue) {
@@ -332,7 +358,8 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
         }
         if (failedReference == cue) return
         if (referenceOverlay.ready) syncReference(cue, force = false)
-        if (cueStatus.text.toString() != "Matching INCLUDE reference sign") cueStatus.text = "Matching INCLUDE reference sign"
+        val label = "${reference.sourceTitle} for ${reference.label}"
+        if (cueStatus.text.toString() != label) cueStatus.text = label
     }
 
     private fun syncReference(cue: MediaCaption, force: Boolean) {
@@ -359,7 +386,7 @@ internal class CaptionedMediaPanel(private val host: ToolActivity, private val b
             playbackActive -> "Pause video"
             else -> "Play video"
         }
-        play.isEnabled = source != null
+        play.isEnabled = lesson || source != null
         seek.isEnabled = duration > 0
     }
 

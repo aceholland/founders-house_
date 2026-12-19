@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /** The private on-device database shared by the profile and assistant request history. */
 internal class AgentDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "guide_agent.db", null, 3) {
+    SQLiteOpenHelper(context.applicationContext, "guide_agent.db", null, 4) {
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -46,13 +46,20 @@ internal class AgentDatabase(context: Context) :
         """.trimIndent())
         createTrustedContact(db)
         addGuidePreferences(db)
+        addDwellPreferences(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion !in 1..2 || newVersion != 3)
+        if (oldVersion !in 1..3 || newVersion != 4)
             throw SQLiteException("Missing Guide Agent migration from $oldVersion to $newVersion")
         if (oldVersion == 1) createTrustedContact(db)
-        addGuidePreferences(db)
+        if (oldVersion < 3) addGuidePreferences(db)
+        addDwellPreferences(db)
+    }
+
+    private fun addDwellPreferences(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE profile ADD COLUMN dwell_click INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE profile ADD COLUMN dwell_ms INTEGER NOT NULL DEFAULT 1200")
     }
 
     private fun addGuidePreferences(db: SQLiteDatabase) {

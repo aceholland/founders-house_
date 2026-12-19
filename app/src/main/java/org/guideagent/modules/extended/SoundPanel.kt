@@ -68,6 +68,18 @@ private class SoundPanel(private val host: ToolActivity) {
             updateControls()
         })
     private val nameButton = ui.button("Start name listening", true, ::toggleName)
+    private val combinedButton = ui.button("Listen for sounds and an English wake phrase", false) {
+        val phrase = NamePhrase.from(nameField.text.toString())
+        if (phrase == null) host.status("Enter a name or short English phrase, such as hark.")
+        else if (operation == Operation.IDLE) host.withPermission(Manifest.permission.RECORD_AUDIO) {
+            if (operation == Operation.IDLE) {
+                host.runtime.cancelAssistantSpeech()
+                operation = Operation.MONITORING
+                updateControls()
+                soundModule().startWithWakeWord(phrase)
+            }
+        }
+    }
 
     init {
         ui.addBlock(view, ui.card(ui.blue, ui.divider).apply {
@@ -93,10 +105,11 @@ private class SoundPanel(private val host: ToolActivity) {
             addView(ui.label("Listen in short on-device speech sessions for your chosen name or phrase. This requires Android 12 or later and an installed offline speech language. A listening period lasts up to five minutes while this screen stays open.", 18, ui.primary))
             addView(ui.label("Name or phrase", 18, ui.primary).apply { labelFor = nameField.id })
             addView(nameField)
-            addView(ui.label("Name listening and environmental monitoring use separate microphone sessions. Speech between intervals may be missed. A conversation may mention the chosen name even when someone else is being addressed.", 17, ui.secondary))
+            addView(ui.label("For an English phrase such as hark, the combined listener uses bundled speech recognition and the same microphone as environmental alerts. A match vibrates once per ten seconds. Use Start name listening for an installed Android speech language.", 17, ui.secondary))
             addView(nameStatus)
             addView(nameResult)
             addView(nameButton)
+            addView(combinedButton)
         })
         showProgress()
         refreshSaved()
@@ -309,6 +322,7 @@ private class SoundPanel(private val host: ToolActivity) {
         nameField.isEnabled = idle
         nameButton.text = if (operation == Operation.NAME) "Stop name listening" else "Start name listening"
         nameButton.isEnabled = idle || operation == Operation.NAME
+        combinedButton.isEnabled = idle
     }
 
     private fun pause() {

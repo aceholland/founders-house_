@@ -104,7 +104,7 @@ private class ScenePanel(private val host: ToolActivity) {
         val memory = ui.card()
         memory.addView(ui.label("Scene memory", 22, ui.primary, true))
         memory.addView(memoryToggle)
-        memory.addView(ui.label("Save the place, capture time, recognized object observations and any note only when you confirm.", 16, ui.secondary))
+        memory.addView(ui.label("When you confirm, save the place, time, object descriptions and your note. The phone indexes the description for related searches. Deleting a sighting removes its index.", 16, ui.secondary))
         memory.addView(ui.label("Place label", 17, ui.primary, true).apply { labelFor = place.id })
         memory.addView(place, LinearLayout.LayoutParams(-1, -2))
         memory.addView(revisitButton)
@@ -328,7 +328,9 @@ private class ScenePanel(private val host: ToolActivity) {
             .setMessage("$label\n${date(snapshot.capturedAtMillis)}\n\n${sightingDescription(snapshot.memorySummary(), userNote)}")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save sighting") { _, _ ->
-                if (runCatching { store.save(label, snapshot, userNote) }.getOrDefault(false)) {
+                val id = runCatching { store.save(label, snapshot, userNote) }.getOrNull()
+                if (id != null) {
+                    semantic.indexSaved(id, snapshot.memorySummary())
                     unsavedSnapshot = false
                     note.setText("")
                     updateSaveButton()

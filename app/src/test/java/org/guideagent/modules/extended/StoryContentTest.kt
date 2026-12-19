@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StoryContentTest {
+    @Test fun captionNavigationRetainsWholeSentencesAndFiltersHaveContent() {
+        val steps = storyUnits("Hello, Mina. Good morning! One more.", listOf("Good morning"))
+        assertEquals(2, adjacentStoryCaption(steps, 0, true))
+        assertEquals(0, adjacentStoryCaption(steps, 2, false))
+        assertNull(adjacentStoryCaption(steps, 0, false))
+        assertNull(adjacentStoryCaption(steps, steps.lastIndex, true))
+        assertTrue(ReadingLevel.entries.all { level -> ORIGINAL_STORIES.any { it.level == level } })
+    }
     @Test fun longestExactPhraseIsHighlightedAndUnknownWordsRemain() {
         val text = "Hello! Good morning, birdhouse. Good. Morning."
         val units = storyUnits(text, listOf("Hello", "Good", "Good morning", "Bird"))

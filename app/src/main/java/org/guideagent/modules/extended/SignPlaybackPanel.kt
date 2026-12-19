@@ -18,8 +18,9 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
     val stored = SignTemplateStore(host).load()
     val known = stored.orEmpty()
     val reference = ReferenceSignLibrary.load(host)
-    val referenceIndex = ReferenceSignLibrary.captionIndex(reference)
-    val choices = (known.map { it.label } + reference.map { it.label }).distinctBy(::signLabelKey)
+    var referenceIndex = playbackReferences(host)
+    fun choicesNow() = (known.map { it.label } + referenceIndex.values.map { it.label }).distinctBy(::signLabelKey)
+    var choices = choicesNow()
     val caption = textField(host, "Enter or paste a taught phrase", multiline = true).apply {
         filters = arrayOf(InputFilter.LengthFilter(240))
         isSaveEnabled = false
@@ -29,7 +30,7 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
         contentDescription = "Estimated three-dimensional hand and upper-body skeleton playback"
     }
     val referenceVideo = LocalMediaView(host).apply {
-        contentDescription = "Licensed INCLUDE reference sign video"
+        contentDescription = "Selected phrase video"
         visibility = View.GONE
         setMuted(true)
     }
@@ -104,11 +105,11 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
             } else if (example != null) {
                 skeleton.visibility = View.GONE
                 referenceVideo.visibility = View.VISIBLE
-                status.text = "Playing INCLUDE reference for ${example.label}"
-                referenceVideo.loadAsset(example.assetPath, onEnd = {
+                status.text = "Playing ${example.sourceTitle} for ${example.label}"
+                referenceVideo.loadSign(example, onEnd = {
                     status.text = "Reference finished. Tap Play to repeat."
                 }, onError = { status.text = "The reference video could not be played." })
-                host.result("Labelled ISL reference video for ${example.label}.", speak = false)
+                host.result("${example.sourceTitle} for ${example.label}.", speak = false)
             }
         })
         addView(ui.button("Stop playback", false) {
@@ -129,6 +130,13 @@ internal fun buildSignPlaybackPanel(host: ToolActivity): LinearLayout {
             else "Teach a sign phrase in Communication to make it available here.", 18, ui.secondary))
     }
     ui.addBlock(root, mediaPanel.view)
+    ui.addBlock(root, personalSignVideoPanel(host) {
+        referenceIndex = playbackReferences(host)
+        choices = choicesNow()
+        chooser.adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, listOf("Choose a phrase or reference") + choices)
+        mediaPanel.refreshReferences()
+        referenceVideo.clear()
+    })
     host.addCleanup { skeleton.stop(); referenceVideo.clear() }
     return root
 }

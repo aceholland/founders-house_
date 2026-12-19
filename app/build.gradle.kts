@@ -14,9 +14,10 @@ android {
         applicationId = "org.guideagent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6.0"
-        // MediaPipe 0.10.21 ships all three Tasks JNI libraries only for these architectures.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 7
+        versionName = "0.7.0"
+        // The pinned MediaPipe vision and text native libraries share these three supported ABIs.
         val supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86")
         val selectedAbi = providers.gradleProperty("guideAgentAbi").orNull
         require(selectedAbi == null || selectedAbi in supportedAbis) { "Unsupported APK ABI: $selectedAbi" }
@@ -27,10 +28,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { aidl = true }
     androidResources { noCompress += listOf("tflite", "task", "onnx", "mp4") }
+    sourceSets.getByName("androidTest").assets.srcDir("src/test/resources")
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("docs/demo_audio"))
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("docs/demo_maps"))
 }
 dependencies {
-    implementation("com.google.mediapipe:tasks-audio:0.10.21")
     implementation("com.google.mediapipe:tasks-vision:0.10.21")
     implementation("com.google.mediapipe:tasks-text:0.10.21")
     implementation("com.google.ar:core:1.48.0")
@@ -40,11 +44,18 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 
 val modelHashes = mapOf(
+    "maps/cubbon_park.osm" to "e9de550bb3e96b1017d4ec5c70890b4b27128d3ba0a3d3895d5c43913f986343",
+    "lesson/school.mp4" to "01d5643d8f3023f536cbfa7ba11c702f31ce41999f69de9aaf7616c784b1b96a",
+    "lesson/school.vtt" to "45c0db70fe75245158892381bb25b405b1ff8e08e8c78a6aa60e65206a01e08f",
+    "curbcut_roughness.onnx" to "9a68c2323d182bb5c53aebab2cccd17ad1d2a123c7c25d99b00e9d9a43d0f6f7",
     "yamnet.tflite" to "4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf",
+    "yamnet_label_list.txt" to "8e1267a120c1932b7273c0d0e0c5529edbb9a35512b437b1c8982baa59047051",
     "efficientdet_lite0_int8.tflite" to "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb",
     "face_landmarker.task" to "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
     "universal_sentence_encoder.tflite" to "89ad3c74175dd8caa398cc22b657296d94302d20c525c12b58b29420f7249749",

@@ -28,7 +28,7 @@ private class StoryPanel(private val host: ToolActivity) {
     private val ui = host.ui
     private val main = Handler(Looper.getMainLooper())
     private val learned = SignTemplateStore(host).load().orEmpty().associateBy { signLabelKey(it.label) }
-    private val reference = ReferenceSignLibrary.captionIndex(ReferenceSignLibrary.load(host))
+    private val reference = playbackReferences(host)
     val view = ui.column()
     private var text = ""
     private var units = emptyList<StoryUnit>()
@@ -64,6 +64,8 @@ private class StoryPanel(private val host: ToolActivity) {
     private val play = ui.button("Play story", true, ::togglePlay)
     private val previous = ui.button("Previous word or phrase", false) { move(-1) }
     private val next = ui.button("Next word or phrase", false) { move(1) }
+    private val previousSentence = ui.button("Previous caption", false) { changeCaption(false) }
+    private val nextSentence = ui.button("Next caption", false) { changeCaption(true) }
     private val replay = ui.button("Replay current sign", false) {
         pausePlayback()
         render(playVisual = true)
@@ -72,6 +74,9 @@ private class StoryPanel(private val host: ToolActivity) {
     init {
         ui.addBlock(view, ui.card().apply {
             addView(ui.label("Choose a story", 23, ui.primary, true))
+            // Kahani's reading-group/story selection, adapted to self-selected reading levels.
+            // Copyright 2020 Ajay Gujja, MIT. Original stories and independently licensed videos.
+            var available = ORIGINAL_STORIES
             val picker = Spinner(host, Spinner.MODE_DROPDOWN).apply {
                 contentDescription = "Choose an original read-along story"
                 minimumHeight = ui.dp(56)
@@ -81,13 +86,32 @@ private class StoryPanel(private val host: ToolActivity) {
                 }
                 onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(parent: AdapterView<*>?, selected: View?, position: Int, id: Long) {
-                        val story = ORIGINAL_STORIES[position]
+                        val story = available.getOrNull(position) ?: return
                         editor.setText(story.text)
                         prepare(story.text, reveal = false)
                     }
                     override fun onNothingSelected(parent: AdapterView<*>?) = Unit
                 }
             }
+            val levels = listOf("All reading levels") + ReadingLevel.entries.map { it.title }
+            val level = Spinner(host, Spinner.MODE_DROPDOWN).apply {
+                contentDescription = "Story reading level"
+                minimumHeight = ui.dp(56)
+                adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, levels)
+                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+                    override fun onItemSelected(parent: AdapterView<*>?, selected: View?, position: Int, id: Long) {
+                        val chosen = ReadingLevel.entries.getOrNull(position-1)
+                        val filtered = ORIGINAL_STORIES.filter { chosen == null || it.level == chosen }
+                        if (filtered == available) return
+                        available = filtered
+                        picker.adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, filtered.map { it.title })
+                        editor.setText(filtered.first().text)
+                        prepare(filtered.first().text, reveal = false)
+                    }
+                }
+            }
+            addView(level)
             addView(picker)
             addView(editor)
             addView(ui.button("Choose local text file", false, ::importText))
@@ -109,6 +133,8 @@ private class StoryPanel(private val host: ToolActivity) {
             addView(play)
             addView(previous)
             addView(next)
+            addView(previousSentence)
+            addView(nextSentence)
             addView(replay)
             addView(ui.button("Start story again", false) {
                 pausePlayback()
@@ -179,6 +205,11 @@ private class StoryPanel(private val host: ToolActivity) {
         render(playVisual = true)
     }
 
+    private fun changeCaption(forward: Boolean) {
+        val target = adjacentStoryCaption(units, index, forward) ?: return
+        move(target-index)
+    }
+
     private fun pausePlayback() {
         running = false
         generation++
@@ -234,6 +265,8 @@ private class StoryPanel(private val host: ToolActivity) {
         progress.text = "Reading step ${index + 1} of ${units.size}"
         previous.isEnabled = index > 0
         next.isEnabled = index < units.lastIndex
+        previousSentence.isEnabled = adjacentStoryCaption(units, index, false) != null
+        nextSentence.isEnabled = adjacentStoryCaption(units, index, true) != null
         if (playVisual && narration.isChecked) {
             val narrationLanguage = when {
                 words.any { it in '\u0900'..'\u097f' } -> "hi-IN"
@@ -256,12 +289,12 @@ private class StoryPanel(private val host: ToolActivity) {
                 schedule(token, maxOf(clip.durationMs.toLong(), dwell(words)))
             }
             example != null -> {
-                visualStatus.text = "INCLUDE reference sign for ${example.label}"
+                visualStatus.text = "${example.sourceTitle} for ${example.label}"
                 if (playVisual) {
                     wordCard.visibility = View.GONE
                     video.visibility = View.VISIBLE
                     schedule(token, 10_000)
-                    video.loadAsset(example.assetPath, onPrepared = { duration ->
+                    video.loadSign(example, onPrepared = { duration ->
                         if (token == generation) schedule(token, maxOf(duration.toLong(), dwell(words)))
                     }, onError = {
                         if (token == generation) {

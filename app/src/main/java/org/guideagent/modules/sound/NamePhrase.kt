@@ -12,6 +12,13 @@ internal class NamePhrase private constructor(private val words: List<String>) {
         return spoken.windowed(words.size).any { it == words }
     }
 
+    fun matchesConfidentWords(result: List<Pair<String, Double>>): Boolean =
+        result.windowed(words.size).any { candidate ->
+            candidate.indices.all { i ->
+                candidate[i].second in 0.80..1.0 && tokens(candidate[i].first) == listOf(words[i])
+            }
+        }
+
     companion object {
         private val wordPattern = Regex("[\\p{L}\\p{M}\\p{N}]+")
 

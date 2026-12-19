@@ -81,7 +81,13 @@ export function GuideScreen() {
 
   useEffect(() => {
     if (params.get('auto') !== '1') return;
-    const timer = setTimeout(() => void start(), 0);
+    const timer = setTimeout(() => {
+      if (!location.hash.startsWith('#/guide?')) return;
+      const clean = new URLSearchParams(params);
+      clean.delete('auto');
+      history.replaceState(null, '', '#/guide' + (clean.toString() ? '?' + clean : ''));
+      void start();
+    }, 0);
     return () => clearTimeout(timer);
   }, [params]); // eslint-disable-line
 

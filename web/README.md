@@ -73,9 +73,9 @@ The app shell (about 1.2 MB) is cached on the first visit. Each model is cached 
 
 ## Verification
 
-- 71 tests passed using Vitest. A production build completed with TypeScript checks.
+- 73 tests passed using Vitest. A production build completed with TypeScript checks.
 - In isolated desktop Chrome using simulated input, checks covered all 13 tools. These included live microphone classification of horn and siren fixtures, printed text extraction, a classroom note, a kiosk button, practice payment, memory retrieval, face tracking, the Braille reader, signed lesson playback, the dictionary avatar and a local map route.
-- After caching and disabling the browser network, Guide reloaded, opened Signed media and decoded a synthesized “open settings” command using the bundled model.
+- After caching and disabling the browser network, Guide reloaded, opened Signed media and decoded a synthesized “open settings” command using the bundled model. Guide and Sound processed virtual inputs after an offline reload. Stop followed by reload left the camera off.
 - A test clip yielded two tracked hands and an uncertain sign. “Hello” was the second choice. Automatic identification remains unreliable. No payment was sent.
 
 ## Limits

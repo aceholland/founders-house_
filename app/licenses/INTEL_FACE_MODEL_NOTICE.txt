@@ -1,0 +1,27 @@
+Private known-person matching uses intel0095_float32.tflite.
+
+Intel Corporation, face-reidentification-retail-0095, OpenVINO Open Model Zoo
+(model files of release 2023.0).
+Licensed under the Apache License, Version 2.0.
+See Apache-2.0.txt in this directory.
+
+Source: https://github.com/openvinotoolkit/open_model_zoo/tree/1b8ed573991e915937610b99dcc6cdfa4f68de6a/models/intel/face-reidentification-retail-0095
+
+The TensorFlow Lite conversion was published by face_detection_tflite,
+Copyright 2026 Hugo Cornellier, under the Apache License, Version 2.0.
+Release: https://github.com/hugocornellier/face_detection_tflite/releases/tag/models-v2
+Release tag commit: 4a533e273fcced0d9c0b2f272655b15d9e994d0a
+SHA-256: 0dd1addf3b165e61b1f1a1a957eeeaf1b9ce0c33472d48faa52b92a4fc9a83a0
+
+The converter's NOTICE records the following changes: it converted Intel's
+published PyTorch training checkpoint Mobilenet_se_focal_121000.pt to ONNX
+and float32 TensorFlow Lite, adding an input wrapper that maps RGB in
+[-1, 1] to RGB/255. The weights themselves are unchanged.
+
+Intel does not identify the training dataset in its model card. The converter
+documents VGGFace2 as likely, based on the checkpoint's classifier size and
+Intel's training toolbox. This is not a confirmed training-data provenance
+statement from Intel.
+
+Guide Agent redistributes the verified TFLite artifact unchanged and uses
+it only for an explicitly consented, local known-person matching option.

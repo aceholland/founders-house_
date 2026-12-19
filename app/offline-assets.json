@@ -1,0 +1,261 @@
+{
+ "total": 160676270,
+ "files": [
+  {
+   "url": "lesson/school.mp4",
+   "bytes": 23182
+  },
+  {
+   "url": "lesson/school.vtt",
+   "bytes": 162
+  },
+  {
+   "url": "litert/litert_wasm_compat_internal.js",
+   "bytes": 279036
+  },
+  {
+   "url": "litert/litert_wasm_compat_internal.wasm",
+   "bytes": 10948854
+  },
+  {
+   "url": "litert/litert_wasm_internal.js",
+   "bytes": 278825
+  },
+  {
+   "url": "litert/litert_wasm_internal.wasm",
+   "bytes": 11131135
+  },
+  {
+   "url": "models/curbcut_roughness.onnx",
+   "bytes": 372061
+  },
+  {
+   "url": "models/efficientdet_lite0_int8.tflite",
+   "bytes": 4602795
+  },
+  {
+   "url": "models/face_landmarker.task",
+   "bytes": 3758596
+  },
+  {
+   "url": "models/hand_landmarker.task",
+   "bytes": 7819105
+  },
+  {
+   "url": "models/intel0095_float32.tflite",
+   "bytes": 4500984
+  },
+  {
+   "url": "models/pose_landmarker_lite.task",
+   "bytes": 5777746
+  },
+  {
+   "url": "models/vosk-en-0.15.bin",
+   "bytes": 41708288
+  },
+  {
+   "url": "models/yamnet.tflite",
+   "bytes": 4126810
+  },
+  {
+   "url": "ort/ort-wasm-simd-threaded.mjs",
+   "bytes": 20856
+  },
+  {
+   "url": "ort/ort-wasm-simd-threaded.wasm",
+   "bytes": 11210254
+  },
+  {
+   "url": "signs/ATTRIBUTION.md",
+   "bytes": 1619
+  },
+  {
+   "url": "signs/bathroom.mp4",
+   "bytes": 97373
+  },
+  {
+   "url": "signs/bird.mp4",
+   "bytes": 96149
+  },
+  {
+   "url": "signs/cat.mp4",
+   "bytes": 99298
+  },
+  {
+   "url": "signs/cold.mp4",
+   "bytes": 98331
+  },
+  {
+   "url": "signs/doctor.mp4",
+   "bytes": 66056
+  },
+  {
+   "url": "signs/doctor_alt.mp4",
+   "bytes": 74457
+  },
+  {
+   "url": "signs/dog.mp4",
+   "bytes": 65491
+  },
+  {
+   "url": "signs/exercise.mp4",
+   "bytes": 99874
+  },
+  {
+   "url": "signs/family.mp4",
+   "bytes": 98912
+  },
+  {
+   "url": "signs/father.mp4",
+   "bytes": 90088
+  },
+  {
+   "url": "signs/fish.mp4",
+   "bytes": 69778
+  },
+  {
+   "url": "signs/friend.mp4",
+   "bytes": 85088
+  },
+  {
+   "url": "signs/good_morning.mp4",
+   "bytes": 88656
+  },
+  {
+   "url": "signs/good_night.mp4",
+   "bytes": 120483
+  },
+  {
+   "url": "signs/healthy.mp4",
+   "bytes": 97736
+  },
+  {
+   "url": "signs/hello.mp4",
+   "bytes": 73071
+  },
+  {
+   "url": "signs/hospital.mp4",
+   "bytes": 152265
+  },
+  {
+   "url": "signs/hospital_alt.mp4",
+   "bytes": 144206
+  },
+  {
+   "url": "signs/hot.mp4",
+   "bytes": 88573
+  },
+  {
+   "url": "signs/manifest.json",
+   "bytes": 11328
+  },
+  {
+   "url": "signs/medicine.mp4",
+   "bytes": 90666
+  },
+  {
+   "url": "signs/medicine_alt.mp4",
+   "bytes": 116561
+  },
+  {
+   "url": "signs/mother.mp4",
+   "bytes": 74335
+  },
+  {
+   "url": "signs/patient.mp4",
+   "bytes": 76951
+  },
+  {
+   "url": "signs/patient_alt.mp4",
+   "bytes": 86151
+  },
+  {
+   "url": "signs/reference_templates.bin",
+   "bytes": 515314
+  },
+  {
+   "url": "signs/reference_templates_manifest.json",
+   "bytes": 13027
+  },
+  {
+   "url": "signs/school.mp4",
+   "bytes": 89233
+  },
+  {
+   "url": "signs/sick.mp4",
+   "bytes": 101207
+  },
+  {
+   "url": "signs/sick_alt.mp4",
+   "bytes": 116349
+  },
+  {
+   "url": "signs/teacher.mp4",
+   "bytes": 90097
+  },
+  {
+   "url": "signs/thank_you.mp4",
+   "bytes": 118160
+  },
+  {
+   "url": "signs/weak.mp4",
+   "bytes": 131211
+  },
+  {
+   "url": "tessdata/eng.traineddata",
+   "bytes": 4113088
+  },
+  {
+   "url": "tessdata/hin.traineddata",
+   "bytes": 1122751
+  },
+  {
+   "url": "tesseract/core/tesseract-core-lstm.wasm.js",
+   "bytes": 3938277
+  },
+  {
+   "url": "tesseract/core/tesseract-core-simd-lstm.wasm.js",
+   "bytes": 3938657
+  },
+  {
+   "url": "tesseract/worker.min.js",
+   "bytes": 123724
+  },
+  {
+   "url": "wasm/audio/audio_wasm_internal.js",
+   "bytes": 161733
+  },
+  {
+   "url": "wasm/audio/audio_wasm_internal.wasm",
+   "bytes": 6004523
+  },
+  {
+   "url": "wasm/audio/audio_wasm_nosimd_internal.js",
+   "bytes": 161586
+  },
+  {
+   "url": "wasm/audio/audio_wasm_nosimd_internal.wasm",
+   "bytes": 5877856
+  },
+  {
+   "url": "wasm/vision/vision_wasm_internal.js",
+   "bytes": 204284
+  },
+  {
+   "url": "wasm/vision/vision_wasm_internal.wasm",
+   "bytes": 9574032
+  },
+  {
+   "url": "wasm/vision/vision_wasm_nosimd_internal.js",
+   "bytes": 204137
+  },
+  {
+   "url": "wasm/vision/vision_wasm_nosimd_internal.wasm",
+   "bytes": 9448638
+  },
+  {
+   "url": "wasm/vosk-0.0.8-local.js",
+   "bytes": 5806201
+  }
+ ]
+}

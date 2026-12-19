@@ -1,0 +1,49 @@
+import java.security.MessageDigest
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+android {
+    namespace = "org.guideagent"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "org.guideagent"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "0.1.0-demo"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    androidResources { noCompress += listOf("tflite", "task") }
+}
+dependencies {
+    implementation("com.google.mediapipe:tasks-audio:0.10.21")
+    implementation("com.google.mediapipe:tasks-vision:0.10.21")
+    implementation("com.google.ar:core:1.48.0")
+    testImplementation("junit:junit:4.13.2")
+}
+
+
+val modelHashes = mapOf(
+    "yamnet.tflite" to "4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf",
+    "efficientdet_lite0_int8.tflite" to "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb",
+    "face_landmarker.task" to "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+)
+val verifyModels by tasks.registering {
+    inputs.files(modelHashes.keys.map { file("src/main/assets/$it") })
+    doLast {
+        modelHashes.forEach { (name, expected) ->
+            val model = file("src/main/assets/$name")
+            check(model.isFile) { "Missing offline model $name" }
+            val digest = MessageDigest.getInstance("SHA-256").digest(model.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(digest == expected) { "Model checksum mismatch for $name" }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyModels) }

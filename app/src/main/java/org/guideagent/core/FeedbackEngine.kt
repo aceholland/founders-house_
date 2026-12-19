@@ -1,0 +1,73 @@
+package org.guideagent.core
+
+enum class Priority { INFO, WARNING, DANGER }
+
+enum class Haptic {
+    NONE, DISTANT, NEAR, VERY_NEAR, STOP, SIREN, HORN, ALARM, DOORBELL, KNOCK, ACTION;
+
+    fun timings(): LongArray = when (this) {
+        NONE -> longArrayOf()
+        DISTANT -> longArrayOf(0, 100, 420, 100)
+        NEAR -> longArrayOf(0, 100, 230, 100, 230, 100)
+        VERY_NEAR -> longArrayOf(0, 100, 80, 100, 80, 100, 80, 100)
+        STOP -> longArrayOf(0, 700, 100, 700, 100, 700)
+        SIREN -> longArrayOf(0, 450, 150, 250, 150, 450)
+        HORN -> longArrayOf(0, 150, 75, 650)
+        ALARM -> longArrayOf(0, 300, 100, 300, 100, 300)
+        DOORBELL -> longArrayOf(0, 250, 180, 100)
+        KNOCK -> longArrayOf(0, 70, 100, 70, 100, 70)
+        ACTION -> longArrayOf(0, 70)
+    }
+}
+
+data class FeedbackEvent(
+    val key: String,
+    val priority: Priority,
+    val message: String,
+    val risk: Float,
+    val haptic: Haptic
+)
+
+interface FeedbackOutput {
+    fun show(event: FeedbackEvent, interrupt: Boolean)
+    fun clear()
+}
+
+/**
+ * The current candidates are replaced atomically per producer. All callers dispatch on
+ * the main thread. Stable message and haptic bands suppress repeated announcements.
+ */
+class FeedbackEngine(private val outputs: List<FeedbackOutput>) {
+    private val candidates = linkedMapOf<String, List<FeedbackEvent>>()
+    var current: FeedbackEvent? = null
+        private set
+
+    fun replace(source: String, events: List<FeedbackEvent>) {
+        if (events.isEmpty()) candidates.remove(source) else candidates[source] = events.toList()
+        update()
+    }
+
+    fun clear(source: String) = replace(source, emptyList())
+
+    fun reset() {
+        candidates.clear()
+        update()
+    }
+
+    private fun update() {
+        val previous = current
+        val highest = candidates.values.flatten().maxWithOrNull(
+            compareBy<FeedbackEvent> { it.priority }.thenBy { it.risk }
+        )
+        current = highest
+        if (highest == null) {
+            if (previous != null) outputs.forEach { it.clear() }
+            return
+        }
+        if (previous?.key == highest.key && previous.priority == highest.priority &&
+            previous.message == highest.message && previous.haptic == highest.haptic) return
+        val interrupt = highest.priority == Priority.DANGER || previous != null
+        outputs.forEach { it.show(highest, interrupt) }
+    }
+}
+

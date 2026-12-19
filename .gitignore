@@ -1,0 +1,10 @@
+/.gradle/
+/.toolchain/
+/upstream/
+/local.properties
+**/build/
+*.iml
+.idea/
+
+/.toolchain-path
+/.kotlin/

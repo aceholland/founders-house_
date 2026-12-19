@@ -10,7 +10,7 @@ export function Screen({ title, subtitle, tone = 'neutral', icon, children, acti
   return (
     <main className={`screen tone-${tone}`} aria-labelledby="screen-title">
       <header className="screen-head">
-        <button className="icon-btn" onClick={() => (history.length > 1 ? history.back() : navigate('/'))} aria-label="Back">
+        <button className="icon-btn" onClick={() => navigate('/')} aria-label="Back to home">
           <Icon name="back" />
         </button>
         <div className="screen-head-text">

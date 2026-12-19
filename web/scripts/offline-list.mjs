@@ -12,7 +12,6 @@ function walk(dir) {
     const s = statSync(p);
     if (s.isDirectory()) { if (name !== 'licenses') walk(p); continue; }
     const rel = relative(dist, p).split('\\').join('/');
-    if (/nosimd/.test(rel)) continue;
     if (/^(models|wasm|tesseract|tessdata|signs|lesson|ort|litert)\//.test(rel) || /^assets\/.*\.wasm$/.test(rel)) files.push({ url: rel, bytes: s.size });
   }
 }

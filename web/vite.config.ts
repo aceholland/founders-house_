@@ -29,14 +29,14 @@ export default defineConfig(({ mode }) => ({
         // are cached the first time they are used, or all at once from Settings > Offline use.
         globPatterns: ['**/*.{js,css,html,svg,webmanifest}', 'signs/*.{json,bin}', 'maps/*.osm', 'lesson/*.vtt'],
         globIgnores: ['**/licenses/**', 'wasm/**', 'tesseract/**', 'ort/**', 'litert/**', 'assets/*.wasm'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: 'index.html',
         runtimeCaching: [
           {
             urlPattern: ({ url }: { url: URL }) => /\/(models|wasm|tesseract|tessdata|signs|lesson|maps|ort|litert)\/|\.wasm$/.test(url.pathname),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'guide-assets',
+              cacheName: 'guide-assets-v2',
               rangeRequests: true,
               cacheableResponse: { statuses: [0, 200] }
             }

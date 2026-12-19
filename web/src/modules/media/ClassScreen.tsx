@@ -28,6 +28,8 @@ export function ClassScreen() {
   const cam = useCamera('environment');
   const [lang, setLang] = useState(p.language);
   const [on, setOn] = useState(false);
+  const [listeningStatus, setListeningStatus] = useState('');
+  const session = useRef(0);
   const [interim, setInterim] = useState('');
   const [notes, setNotes] = useState<NoteLine[]>(loadNotes);
   const [avatarOn, setAvatarOn] = useState(true);
@@ -37,46 +39,85 @@ export function ClassScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const rec = useRef<Listener | null>(null);
+  const nameTimer = useRef<ReturnType<typeof setTimeout>>();
+  const lastNameAt = useRef(0);
+  const signReferences = useRef(refs);
+  signReferences.current = refs;
 
   useEffect(() => { referenceSigns().then(setRefs).catch(() => undefined); }, []);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(notes.slice(-500))); } catch { /* ignore */ } }, [notes]);
-  useEffect(() => onStopAll(() => { rec.current?.stop(); setOn(false); }), []);
-  useEffect(() => () => { rec.current?.stop(); feedback.clear('class-name'); }, []);
+  const stopCaptions = () => {
+    session.current++;
+    rec.current?.stop();
+    rec.current = null;
+    setListeningStatus('');
+    setInterim('');
+    setOn(false);
+    clearTimeout(nameTimer.current);
+    feedback.clear('class-name');
+  };
+  useEffect(() => {
+    const remove = onStopAll(stopCaptions);
+    return () => { remove(); stopCaptions(); };
+  }, []);
 
   const add = (kind: NoteLine['kind'], text: string) => setNotes((n) => [...n, { at: Date.now(), kind, text }]);
 
   const toggle = () => {
-    if (on) { rec.current?.stop(); setOn(false); return; }
+    if (on) { stopCaptions(); return; }
+    const current = ++session.current;
+    setListeningStatus('Starting captions…');
     setError(''); setOn(true);
-    const name = fold(p.wakeName).trim();
+    const name = fold(p.wakeName).trim().replace(/\s+/g, ' ');
+    lastNameAt.current = 0;
     rec.current = listen({
       continuous: true, lang,
+      onStatus: (status) => { if (session.current === current) setListeningStatus(status); },
+      onEnd: () => { if (session.current === current) { setOn(false); setInterim(''); setListeningStatus(''); } },
       onText: (t, final) => {
-        if (name && fold(t).split(/\s+/).includes(name.split(' ')[0])) {
+        if (session.current !== current) return;
+        const heard = fold(t).trim().replace(/\s+/g, ' ');
+        if (name && (' ' + heard + ' ').includes(' ' + name + ' ') && Date.now() - lastNameAt.current > 5000) {
+          lastNameAt.current = Date.now();
+          clearTimeout(nameTimer.current);
           feedback.replace('class-name', [{ key: `class-name-${Date.now()}`, priority: Priority.WARNING, risk: 0.9, message: 'Your name was called', haptic: 'name' }]);
-          setTimeout(() => feedback.clear('class-name'), 4000);
+          nameTimer.current = setTimeout(() => feedback.clear('class-name'), 4000);
         }
         if (final) {
           add('teacher', t); setInterim('');
-          const labels = phrasesInText(t, refs.map((r) => r.label));
-          if (labels.length) setItems(labels.map((l) => ({ label: l, clip: refs.find((r) => r.label === l)!.examples[0] })));
+          const signs = signReferences.current;
+          const labels = phrasesInText(t, signs.map((r) => r.label));
+          setItems(labels.map((l) => ({ label: l, clip: signs.find((r) => r.label === l)!.examples[0] })));
         } else setInterim(t);
       },
-      onError: (m) => { setError(m); setOn(false); }
+      onError: (m) => {
+        if (session.current !== current) return;
+        setError(m); setOn(false); setInterim(''); setListeningStatus('');
+      }
     });
   };
 
   const readBoard = async () => {
+    if (busy || cam.pending) return;
+    if (!cam.running && !(await cam.start())) return;
     const v = cam.videoRef.current;
-    if (!cam.running || !v) { await cam.start('environment'); return; }
+    if (!v?.srcObject) return;
+    const stream = v.srcObject;
     setBusy(true);
+    setBoard('');
+    setError('');
     try {
       const r = await recognize(grabFrame(v, 2200), 'eng+hin');
+      if (v.srcObject !== stream) return;
       const text = r.text.replace(/\n{2,}/g, '\n').trim();
       setBoard(text || 'No readable text found. Point at the board and hold still.');
-      if (text) { add('board', text); speak(text, { force: true, interrupt: true }); } else announce('No readable text found.');
-    } catch (e: any) { setError(String(e?.message ?? e)); }
-    setBusy(false);
+      if (text) { add('board', text); speak(text, { interrupt: true }); } else announce('No readable text found.');
+    } catch {
+      if (v.srcObject === stream) {
+        setError('Reading failed. Check offline files and try again.');
+        announce('Reading failed. Check offline files and try again.');
+      }
+    } finally { setBusy(false); }
   };
 
   const save = async () => {
@@ -111,19 +152,29 @@ export function ClassScreen() {
       <Card className="caption-card">
         <div className="captions" aria-live="polite">
           {recent.map((n) => <p key={n.at} className="cap-old">{n.text}</p>)}
-          <p className="cap-now">{interim || (on ? 'Listening to the teacher…' : 'Captions are off.')}</p>
+          <p className="cap-now">{interim || (on ? '' : 'Captions are off.')}</p>
         </div>
         {avatarOn && items.length > 0 && <SignAvatar items={items} height={220} />}
       </Card>
-      {error && <Note kind="warn">{error}</Note>}
+      {on && listeningStatus && <p role="status" className="muted small center">{listeningStatus}</p>}
+      {error && <div role="alert"><Note kind="warn">{error}</Note></div>}
+      {!canListen(lang) && <Note kind="warn">Offline captions for this language are unavailable here. Try English or scan the board.</Note>}
       <div className="button-row">
-        <Button kind={on ? 'danger' : 'primary'} big icon={on ? 'stop' : 'mic'} onClick={toggle} disabled={!canListen()}>{on ? 'Stop captions' : 'Caption the teacher'}</Button>
-        <Segmented label="Teacher's language" value={lang} onChange={setLang} options={[{ value: 'en-IN', label: 'English' }, { value: 'hi-IN', label: 'हिन्दी' }]} />
+        <Button kind={on ? 'danger' : 'primary'} big icon={on ? 'stop' : 'mic'} onClick={toggle} disabled={!on && !canListen(lang)}>{on ? 'Stop captions' : 'Caption the teacher'}</Button>
+        <Segmented label="Teacher's language" value={lang} onChange={(next) => {
+          if (lang === next) return;
+          stopCaptions(); setLang(next); setError('');
+        }} options={[{ value: 'en-IN', label: 'English' }, { value: 'hi-IN', label: 'हिन्दी' }]} />
       </div>
       <Card>
         <h2 className="card-title">The board</h2>
-        <div className="camera small-cam" hidden={!cam.running}><video ref={cam.videoRef} playsInline muted aria-hidden /></div>
-        <Button icon="camera" onClick={readBoard} disabled={busy}>{busy ? 'Reading…' : cam.running ? 'Read the board aloud' : 'Point camera at the board'}</Button>
+        <div className="camera small-cam" hidden={!cam.running && !cam.pending}><video ref={cam.videoRef} playsInline muted aria-hidden /></div>
+        {cam.error && <div role="alert"><Note kind="warn">{cam.error}</Note></div>}
+        {cam.pending && <p role="status">{cam.pending}</p>}
+        <div className="button-row">
+          {!cam.pending && <Button icon="camera" onClick={readBoard} disabled={busy}>{busy ? 'Reading…' : cam.running ? 'Read again' : 'Scan the board'}</Button>}
+          {(cam.running || cam.pending) && <Button icon="stop" kind="danger" onClick={cam.stop}>{cam.running ? 'Stop camera' : 'Cancel'}</Button>}
+        </div>
         {board && <Big>{board}</Big>}
       </Card>
       <Card>

@@ -9,15 +9,17 @@ import { Button, Card } from './kit';
  * airplane mode afterwards (section 7: the demo tier must work offline).
  */
 
-const CACHE = 'guide-assets';
+const CACHE = 'guide-assets-v2';
+const LIST = 'guide.offline.list.v2';
 interface Item { url: string; bytes: number }
 
 async function list(): Promise<{ total: number; files: Item[] } | null> {
   try {
+    if (!navigator.onLine) throw new Error('Offline');
     const r = await fetch(asset('offline-assets.json'), { cache: 'no-store' });
-    if (r.ok) { const d = await r.json(); localStorage.setItem('guide.offline.list', JSON.stringify(d)); return d; }
+    if (r.ok) { const d = await r.json(); localStorage.setItem(LIST, JSON.stringify(d)); return d; }
   } catch { /* offline: use the copy from the last visit */ }
-  try { return JSON.parse(localStorage.getItem('guide.offline.list') ?? 'null'); } catch { return null; }
+  try { return JSON.parse(localStorage.getItem(LIST) ?? 'null'); } catch { return null; }
 }
 
 export function OfflineCard() {
@@ -35,28 +37,31 @@ export function OfflineCard() {
     setCached(n);
   };
 
-  useEffect(() => { list().then((d) => { setInfo(d); void check(d); }); }, []); // eslint-disable-line
+  useEffect(() => { list().then((d) => { setInfo(d); void check(d).catch(() => setMsg('Allow site storage to save offline files.')); }); }, []); // eslint-disable-line
 
   const download = async () => {
     if (!info) return;
     setMsg('');
     setProgress(0);
     try { await (navigator as any).storage?.persist?.(); } catch { /* optional */ }
-    const c = await caches.open(CACHE);
-    let done = 0;
-    for (const f of info.files) {
-      const url = asset(f.url);
-      if (!(await c.match(url))) {
-        try {
-          const r = await fetch(url);
-          if (r.ok) await c.put(url, r);
-        } catch { setMsg('Some files could not be downloaded. Check the connection and try again.'); }
+    try {
+      const c = await caches.open(CACHE);
+      let done = 0;
+      for (const f of info.files) {
+        const url = asset(f.url);
+        if (!(await c.match(url))) {
+          try {
+            const r = await fetch(url);
+            if (!r.ok || (await r.clone().blob()).size !== f.bytes) throw new Error(f.url);
+            await c.put(url, r);
+          } catch { setMsg('Some files could not be downloaded. Check the connection and try again.'); }
+        }
+        done += f.bytes;
+        setProgress(done / info.total);
       }
-      done += f.bytes;
-      setProgress(done / info.total);
-    }
-    setProgress(null);
-    await check();
+      await check();
+    } catch { setMsg('Storage unavailable. Free some space or allow site storage and retry.'); }
+    finally { setProgress(null); }
   };
 
   if (isNative) {
@@ -69,7 +74,7 @@ export function OfflineCard() {
   }
   if (!supported) return null;
   const mb = (b: number) => `${(b / 1048576).toFixed(0)} MB`;
-  const ready = info && cached >= info.total * 0.99;
+  const ready = info && cached === info.total;
 
   return (
     <Card>

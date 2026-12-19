@@ -26,7 +26,8 @@ export function AlertLayer() {
           <Icon name="alert" size={56} />
           <p className="shield-word">{event.message.startsWith('STOP') ? 'STOP' : 'Danger'}</p>
           <p className="shield-msg">{event.message.replace(/^STOP,?\s*/, '')}</p>
-          <p className="shield-hint">Tap to hide · the alert clears when the danger passes</p>
+          <button className="btn btn-secondary" autoFocus onClick={() => setDismissed(at)}>Hide alert</button>
+          <button className="btn btn-primary" onClick={e => { e.stopPropagation(); stopAll(); }}>Stop everything</button>
         </div>
       </div>
     );
@@ -71,16 +72,18 @@ export function AskSheet({ open, onClose, startListening }: { open: boolean; onC
 
   const submit = (t: string) => {
     if (!t.trim()) return;
+    rec.current?.stop(); rec.current = null;
     const r = handleUtterance(t);
     setReply(r || 'Done.');
-    if (!r.startsWith('Sorry')) setTimeout(onClose, 500);
+    if (!r.startsWith('Sorry')) onClose();
   };
 
   const mic = () => {
-    if (hearing) { rec.current?.stop(); return; }
-    setReply('');
+    if (hearing) { rec.current?.stop(); rec.current = null; setHearing(false); return; }
+    setReply('Preparing microphone…');
     setHearing(true);
     rec.current = listen({
+      onStatus: setReply,
       onText: (t, final) => { setText(t); if (final) { rec.current?.stop(); submit(t); } },
       onEnd: () => setHearing(false),
       onError: (m) => { setReply(m); setHearing(false); }
@@ -88,7 +91,7 @@ export function AskSheet({ open, onClose, startListening }: { open: boolean; onC
   };
 
   useEffect(() => {
-    if (!open) { rec.current?.stop(); setText(''); setReply(''); return; }
+    if (!open) { rec.current?.stop(); rec.current = null; setText(''); setReply(''); setHearing(false); return; }
     if (startListening && canListen()) mic(); else setTimeout(() => input.current?.focus(), 50);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -98,7 +101,7 @@ export function AskSheet({ open, onClose, startListening }: { open: boolean; onC
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="ask-title" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grip" />
-        <h2 id="ask-title">Ask Guide</h2>
+        <div className="row-wrap"><h2 id="ask-title">Ask Guide</h2><button className="link-btn" onClick={onClose}>Close</button></div>
         <form className="ask-row" onSubmit={(e) => { e.preventDefault(); submit(text); }}>
           <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type or speak a request" aria-label="Request" />
           {canListen() && (
@@ -106,13 +109,12 @@ export function AskSheet({ open, onClose, startListening }: { open: boolean; onC
               <Icon name="mic" size={24} />
             </button>
           )}
+          <button type="submit" className="btn btn-primary" disabled={!text.trim()}>Send</button>
         </form>
-        {hearing && <p className="muted listening">Listening…</p>}
         {reply && <p className="reply" role="status">{reply}</p>}
-        <div className="chips">
-          {SUGGESTIONS.map((s) => <button key={s} className="chip" onClick={() => submit(s)}>{s}</button>)}
-        </div>
-        <p className="muted small">English and Hindi work, for example “रुको”, “आगे क्या है”, “नक्शा”.</p>
+        <details className="directory"><summary>Example requests</summary>
+          <div className="chips">{SUGGESTIONS.map((s) => <button key={s} className="chip" onClick={() => submit(s)}>{s}</button>)}</div>
+        </details>
       </div>
     </div>
   );
@@ -138,7 +140,7 @@ function HelpSheetBody({ p, onClose }: { p: ReturnType<typeof useProfile>; onClo
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="help-title" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grip" />
-        <h2 id="help-title">Get help from a person</h2>
+        <div className="row-wrap"><h2 id="help-title">Get help from a person</h2><button className="link-btn" onClick={onClose}>Close</button></div>
         {hasContact() ? (
           <div className="stack">
             <button className="btn btn-primary btn-big" onClick={() => callContact()}><Icon name="phone" /> <span>Call {p.contactName || p.contactPhone}</span></button>
@@ -165,8 +167,8 @@ export function VoiceIndicator() {
   if (!p.voiceControl && !v.on) return null;
   return (
     <button className={`voice-pill ${v.on ? 'on' : ''}`} onClick={() => (v.on ? stopVoiceControl() : startVoiceControl())}
-      aria-label={v.on ? 'Voice control is listening. Tap to pause.' : 'Voice control paused. Tap to listen.'}>
-      <Icon name="mic" size={16} /><span>{v.on ? (v.heard ? `“${v.heard.slice(0, 32)}”` : 'Listening') : v.error ? 'Voice paused' : 'Tap to listen'}</span>
+      aria-label={v.on ? (v.heard.startsWith('Preparing') ? 'Preparing voice control. Tap to cancel.' : 'Voice control active. Tap to pause.') : (v.error || 'Voice control paused.') + ' Tap to listen.'}>
+      <Icon name="mic" size={18} /><span role="status">{v.on ? v.heard || 'Preparing…' : v.error || 'Tap to listen'}</span>
     </button>
   );
 }
@@ -175,10 +177,12 @@ export function VoiceIndicator() {
 
 export function BottomBar({ onAsk, onHelp }: { onAsk: (listen: boolean) => void; onHelp: () => void }) {
   const { path } = useRoute();
+  const p = useProfile();
+  const useMic = p.voiceControl && !p.needs.includes('hearing');
   return (
     <nav className="bottombar" aria-label="Main">
       <button className={`tab ${path === '/' ? 'on' : ''}`} onClick={() => navigate('/')}><Icon name="home" /><span>Home</span></button>
-      <button className="tab" onClick={() => onAsk(true)} onContextMenu={(e) => { e.preventDefault(); onAsk(false); }}><Icon name="mic" /><span>Ask</span></button>
+      <button className="tab" onClick={() => onAsk(useMic)}><Icon name={useMic ? 'mic' : 'chat'} /><span>Ask</span></button>
       <button className="tab stop" onClick={() => { stopAll(); speak('Stopped', { interrupt: true }); }} aria-label="Stop everything">
         <span className="stop-disc"><Icon name="stop" size={20} /></span><span>Stop</span>
       </button>

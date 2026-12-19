@@ -14,10 +14,14 @@ export function asset(path: string): string {
 
 let visionFiles: ReturnType<typeof FilesetResolver.forVisionTasks> | null = null;
 function vision() {
-  return (visionFiles ??= FilesetResolver.forVisionTasks(asset('wasm/vision')));
+  return (visionFiles ??= FilesetResolver.forVisionTasks(asset('wasm/vision')).catch((e) => {
+    visionFiles = null;
+    throw e;
+  }));
 }
 
 async function withDelegate<T>(make: (delegate: 'GPU' | 'CPU') => Promise<T>): Promise<T> {
+  if (typeof WebGL2RenderingContext === 'undefined') return make('CPU');
   try { return await make('GPU'); } catch (e) { console.warn('GPU delegate unavailable, using CPU', e); return make('CPU'); }
 }
 
@@ -86,7 +90,7 @@ export function audioClassifier(): Promise<AudioClassifier> {
 /** Monotonic timestamps shared by every VIDEO-mode task. */
 let lastTs = 0;
 export function videoTs(): number {
-  const now = performance.now();
+  const now = Math.floor(performance.now());
   lastTs = now > lastTs ? now : lastTs + 1;
   return lastTs;
 }

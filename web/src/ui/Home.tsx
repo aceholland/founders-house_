@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { navigate } from '../core/nav';
 import { useAlertLog, Priority } from '../core/feedback';
 import { useProfile } from '../core/profile';
@@ -22,29 +23,39 @@ export function Home({ onAsk }: { onAsk: (listen: boolean) => void }) {
   const profile = useProfile();
   const control = useControl();
   const log = useAlertLog();
-  const picks = recommended(profile.needs);
-  const pickIds = new Set(picks.map((t) => t.id));
+  const picks = recommended(profile.needs).filter(t => t.id !== 'braille');
+  const pickIds = new Set(recommended(profile.needs).map((t) => t.id));
   const recent = log.filter((l) => l.priority > Priority.INFO).slice(0, 3);
 
-  useVoiceActions('Home', []);
+  const directory = useRef<HTMLDetailsElement>(null);
+  const tactile = profile.needs.includes('vision') && profile.needs.includes('hearing');
+  const voice = !profile.needs.includes('hearing') && profile.voiceControl;
+  const showTools = () => {
+    if (!directory.current) return;
+    directory.current.open = true;
+    directory.current.scrollIntoView({ block: 'start' });
+    directory.current.querySelector('summary')?.focus();
+  };
+  useVoiceActions('Home', [
+    { say: ['all tools', 'more tools', 'show all tools'], run: showTools }
+  ]);
   return (
     <main className="screen home">
       <header className="home-head">
         <div>
           <p className="muted">{greeting()}</p>
-          <h1 id="home-title" tabIndex={-1}>Guide</h1>
+          <h1 id="home-title" tabIndex={-1}>Guide Agent</h1>
         </div>
         <button className="profile-chip" onClick={() => navigate('/settings')} aria-label="Profile and settings">
-          <Icon name="user" size={18} />
-          <span>{profile.needs.length ? profile.needs.map((n) => n[0].toUpperCase() + n.slice(1)).join(' · ') : 'Set up'}</span>
+          <Icon name="user" size={22} />
         </button>
       </header>
 
-      <button className="ask-card" onClick={() => onAsk(true)}>
-        <span className="ask-icon"><Icon name="mic" size={26} /></span>
+      <button className="ask-card" onClick={() => tactile ? navigate('/braille') : onAsk(voice)}>
+        <span className="ask-icon"><Icon name={tactile ? 'dots' : voice ? 'mic' : 'chat'} size={26} /></span>
         <span className="ask-text">
-          <strong>Ask or tell Guide</strong>
-          <span className="muted">“What is in front of me?” · “Listen for horns”</span>
+          <strong>{tactile ? 'Read by touch' : voice ? 'Speak to Guide' : 'Type a request'}</strong>
+          <span className="muted">{tactile ? 'Six-dot Braille and vibration' : voice ? 'Try “Read text” or “Start Guide”' : 'Ask for a tool or describe a task'}</span>
         </span>
       </button>
 
@@ -55,20 +66,20 @@ export function Home({ onAsk }: { onAsk: (listen: boolean) => void }) {
       )}
 
       <section aria-labelledby="for-you">
-        <h2 id="for-you" className="section-title">For you</h2>
+        <h2 id="for-you" className="section-title">Your tools</h2>
         <div className="pick-grid">
           {picks.map((t) => (
-            <button key={t.id} className={`pick tone-${t.tone}`} onClick={() => navigate(`/${t.id}`)}>
+            <button key={t.id} className={`pick tone-${t.tone}`} onClick={() => navigate('/' + t.id + (['guide', 'sound'].includes(t.id) ? '?auto=1' : ''))}>
               <span className="pick-icon"><Icon name={t.icon} size={28} /></span>
-              <span className="pick-title">{t.title}</span>
-              <span className="pick-blurb">{t.blurb}</span>
+              <span className="pick-title">{t.id === 'guide' ? 'Check for obstacles' : t.id === 'sound' ? 'Start sound alerts' : t.title}</span>
+              <Icon name="chevron" size={18} />
             </button>
           ))}
         </div>
       </section>
 
-      <section aria-labelledby="all-tools">
-        <h2 id="all-tools" className="section-title">All tools</h2>
+      <details className="directory" ref={directory}>
+        <summary>More tools</summary>
         <div className="groups">
           {GROUPS.map((g) => {
             const tools = TOOLS.filter((t) => t.group === g.id && !pickIds.has(t.id));
@@ -91,7 +102,7 @@ export function Home({ onAsk }: { onAsk: (listen: boolean) => void }) {
             );
           })}
         </div>
-      </section>
+      </details>
 
       {recent.length > 0 && (
         <section aria-labelledby="recent">
@@ -104,7 +115,7 @@ export function Home({ onAsk }: { onAsk: (listen: boolean) => void }) {
         </section>
       )}
 
-      <p className="footnote">Runs on this device and keeps working offline after the first visit. Guide complements a cane, guide dog, wheelchair or interpreter. It does not replace them.</p>
+      <p className="footnote">{tactile ? 'Use the six touch zones to feel each cell.' : profile.needs.includes('hearing') ? 'Use Talk for live captions and typed replies.' : 'Keep using your cane or mobility aid. Guide can miss hazards.'}</p>
     </main>
   );
 }

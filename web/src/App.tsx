@@ -43,9 +43,10 @@ export function App() {
 
   // Voice control: on by default for blind users, so the whole app works without seeing it.
   useEffect(() => {
-    if (!profile.onboarded) return;
-    if (profile.voiceControl) startVoiceControl(); else stopVoiceControl();
-  }, [profile.voiceControl, profile.onboarded]);
+    if (!profile.onboarded || !profile.voiceControl) { stopVoiceControl(); return; }
+    startVoiceControl();
+    return stopVoiceControl;
+  }, [profile.voiceControl, profile.onboarded, profile.language]);
 
   useEffect(() => { if (profile.shakeSos) installShakeSos(); }, [profile.shakeSos]);
 

@@ -134,6 +134,12 @@ export function announce(text: string, opts: { haptic?: HapticName } = {}) {
   const go = () => {
     pending = null;
     log = [{ message: text, priority: Priority.INFO, at: Date.now() }, ...log].slice(0, 30);
+    if (!feedback.current && p.captions) {
+      const current = caption = { event: { key: 'reply', priority: Priority.INFO, message: text, risk: 0, haptic: 'near' }, at: Date.now() };
+      setTimeout(() => {
+        if (caption === current) captionOutput.clear();
+      }, 4000);
+    }
     emitCaption();
     if (p.vibration && opts.haptic) vibrate([...HAPTICS[opts.haptic]]);
     if (p.speech) speak(localize(text, p.language), { interrupt: true });
@@ -159,6 +165,7 @@ export function onStopAll(fn: () => void) { stopListeners.add(fn); return () => 
 export function stopAll() {
   stopListeners.forEach((fn) => { try { fn(); } catch { /* keep stopping others */ } });
   feedback.reset();
+  captionOutput.clear();
   stopSpeaking();
   stopVibration();
   if (pending) clearTimeout(pending.timer);

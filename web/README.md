@@ -1,8 +1,8 @@
-# Guide — web app
+# Guide Agent in the browser
 
 One assistant for blind, deaf, deafblind and mobility-impaired users, rebuilt as an offline-first web app (PWA) from the Android project in this repository and the build document *One AI Agent for Visual, Hearing and Mobility Impairment*.
 
-It runs in a phone browser, installs to the home screen, and keeps working in airplane mode once its models are downloaded. All recognition runs on the device; nothing is uploaded.
+It runs in a phone browser, installs to the home screen, and keeps working in airplane mode once its models are downloaded. English speech recognition uses a local Vosk worker. Hindi voice input requires a browser that supports local recognition and the installed language pack. Allow approximately 155 MB for offline files.
 
 ## Run it
 
@@ -10,9 +10,9 @@ Requirements: Node 20+.
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev        # http://localhost:5173 (camera works on localhost)
-npm test           # 45 unit tests
+npm test           # run the web suite
 npm run build      # production build in dist/
 npm run preview    # serve dist/ at http://localhost:4173
 npm run phone      # build + serve over HTTPS on your Wi-Fi (https://<your-PC-IP>:4443)
@@ -22,27 +22,19 @@ Phones only allow the camera and microphone on secure (HTTPS) pages. `npm run ph
 
 `npm run assets` (run automatically by `dev` and `build`) copies the models, sign videos, map and lesson from `../app/src/main/assets` and the WebAssembly runtimes from `node_modules` into `public/`.
 
-### Android APK
+### Android
 
-The same app is packaged as an Android app with Capacitor (`android/`). The web app and every model are bundled inside, so it works offline from the first launch. Speech and voice input use Android's own text-to-speech and speech recogniser.
-
-```bash
-# needs JDK 17 (JAVA_HOME) and the Android SDK (ANDROID_HOME or android/local.properties)
-npm run apk
-# -> android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-Latest build: `release/Guide-1.1.0-web-debug.apk` (debug-signed, about 64 MB, Android 5.1+; a recent Android System WebView is needed for the on-device models).
+This checkout also contains the older Capacitor wrapper. The [published Android APK](../README.md) is the separate Kotlin app, with Android accessibility services, Android Autofill and a separate profile database. Use the browser version for a no-APK installation. The wrapper was not packaged or verified as part of this update.
 
 ### Offline
 
-The app shell (about 1.2 MB) is cached on the first visit. Each model is cached the first time a tool uses it. **Settings → Offline use → Download for offline use** fetches everything at once (about 67 MB), after which every tool works in airplane mode.
+The app shell (about 1.2 MB) is cached on the first visit. Each model is cached the first time a tool uses it. **Settings → Offline use → Download for offline use** fetches everything at once (about 153 MiB), for use without an internet connection. Phone calls, external messages, payment apps, GPS fixes, local speech voices and browser permission prompts have their own requirements.
 
 ### Added in 1.1
 
 | Feature | How |
 | --- | --- |
-| **Voice control** (on by default for blind users) | Continuous listening; every screen has its own spoken commands and announces itself; "help" lists them; Guide ignores its own speech. Setup itself can be done by voice. |
+| **Voice control** | Voice setup and local English commands on supported browsers. Say “help” to hear available commands. Stop turns off the microphone. Some fields, permissions and confirmations need direct interaction. |
 | **Guide steering by direction of travel** | Pure-pursuit target point 8 m ahead on the route (k = 2 sin α / Ld) from compass or GPS heading; "bear left / turn right / on course" plus a Soundscape-style beacon; distinct left/right vibrations. "Clearer on your left" hint when the hazard is ahead. Routes → "Walk it with Guide". |
 | **Face memory** | Consent-based enrolment of known people; Intel face-reidentification-0095 (256-d) via LiteRT.js on MediaPipe-aligned faces; "Who is this?" and optional quiet announcements; only numbers stored. |
 | **3D sign avatar** | Replays real ISL signers' hand/body landmarks (INCLUDE templates) as a rotatable 3D figure. Used in Talk → Text→Sign (type or speak), live captions, Signed media overlay and the dictionary. |
@@ -62,7 +54,7 @@ The app shell (about 1.2 MB) is cached on the first visit. Each model is cached 
 
 | PDF section | In the web app | How |
 | --- | --- | --- |
-| 1. Router | Ask sheet (voice or typed), home "For you" suggestions | Keyword router, English + Hindi (`core/router.ts`) |
+| 1. Router | Ask sheet (voice or typed), personalized home shortcuts | Keyword router, English + Hindi (`core/router.ts`) |
 | 1. Profile | First-run setup, Settings | Needs, outputs, language, sensitivity, mobility aid, width, camera height, gestures, trusted contact |
 | 1. Feedback engine | Every alert | Single highest-priority event wins; danger interrupts, information waits, unchanged events are not repeated. Outputs: speech, vibration patterns, captions, directional tones, Braille vibration (`core/feedback.ts`) |
 | 1. Safety layer / 2.1 shield | Full-screen STOP | Collision range or time-to-collision under 2 s overrides all other output |
@@ -79,32 +71,18 @@ The app shell (about 1.2 MB) is cached on the first visit. Each model is cached 
 | 4.2 / M2 Routing and shared hazard map | **Routes & hazards** | Offline OSM map (Cubbon Park, Bengaluru) or imported OSM/GeoJSON. A* with c(e) = L(1 + w_s·max(0, grade − g_max)² + w_r·roughness), ∞ for steps or raised kerbs per aid. Turn-by-turn, read aloud, GPS follow with callouts. Hazard pins merge within 12 m; confidence = (1 − e^(−n/k))·e^(−age/τ); 2 confirmations to trust; share/import as JSON (coarse location only); heatmap. Wheelchair surface sensing runs the Curbcut ONNX model on 50 Hz accelerometer + gyroscope windows. 300-trip routing self-test |
 | 5 / 9.5 Braille | **Braille** | English uncontracted and Hindi Bharati Braille. Six-zone touch reader (V-Braille idea). Dot-by-dot vibration. Braille vibration of alerts for deafblind users |
 
-## Verified
+## Verification
 
-- `npm test`: 54 tests pass, including:
-  - feedback priority and no-repeat;
-  - STOP inside the stop range and for a closing obstacle;
-  - ground-plane and known-size distance;
-  - TTC tracker;
-  - Braille (English and Hindi);
-  - router (English and Hindi);
-  - memory search;
-  - kiosk label matching and UPI parsing;
-  - sound thresholds and the wind check;
-  - hazard-pin merge and fade.
-- Routing on the bundled Bengaluru map: 300 of 300 random trips agree with an independent flood fill, for both the walking and the manual-wheelchair profile. Wheelchair routes never use steps or raised kerbs. A confirmed "blocked" pin removes an edge; a single report only raises its cost.
-- ISL templates: all 30 bundled recordings decode and each is recognised as its own label. With its label withheld, a recording is declined rather than mislabelled.
-- Curbcut ONNX model runs on features from the TypeScript port (calm window 95% smooth; single jolt 71% bump).
-- In a headless browser with a real signer video as the camera:
-  - Guide detected the person and said "Person, ahead, about 2.5 metres".
-  - Live sign recognition said "hello" in 2 of 4 attempts and declined the other 2. There were no wrong answers; the misses came from the looping test video cutting the sign.
-- All 15 screens load without console errors.
+- 71 tests passed using Vitest. A production build completed with TypeScript checks.
+- In isolated desktop Chrome using simulated input, checks covered all 13 tools. These included live microphone classification of horn and siren fixtures, printed text extraction, a classroom note, a kiosk button, practice payment, memory retrieval, face tracking, the Braille reader, signed lesson playback, the dictionary avatar and a local map route.
+- After caching and disabling the browser network, Guide reloaded, opened Signed media and decoded a synthesized “open settings” command using the bundled model.
+- A test clip yielded two tracked hands and an uncertain sign. “Hello” was the second choice. Automatic identification remains unreliable. No payment was sent.
 
-## Not done, or limited (be honest in a pitch)
+## Limits
 
 - **Not tested with users.** Test with a blind user, a deaf signer and a wheelchair user before making any claim.
 - **Camera-only depth.** No ARCore depth or Depth Anything in the browser, so Guide cannot detect kerbs, drop-offs, glass or unknown objects. Distances are estimates that depend on calibration and tilt. Kerbs and steps come only from the shared hazard map. Always use a cane or guide dog.
-- **Speech recognition** (Ask, captions, name alert, voice commands) uses the browser's recogniser, which may need a connection. Typing and touch always work offline. Text-to-speech uses the phone's installed voices.
+- **Speech recognition** uses a locally packaged English model and browser media APIs. Reliable names, accents, sign matches and environmental alert rates have not been measured. Use a recent Chromium browser with WebAssembly and DecompressionStream. For spoken output install a local system voice.
 - Not included: IndicConformer ASR, Indic TTS, Gemma 3n scene description and TrOCR handwriting. They are too large for a web page. Description is detector-based and handwriting uses Tesseract (beta).
 - **Hands-free control** can only press buttons inside Guide. Controlling the whole phone needs Android Switch Access or Camera Switches.
 - **Sign recognition** covers isolated signs only: 25 INCLUDE labels plus taught phrases. Accuracy with independent signers is not measured.

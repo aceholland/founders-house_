@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { defaultsForNeeds, Need, updateProfile, useProfile } from '../core/profile';
-import { isNative, listen, Listener, speak } from '../core/speech';
+import { listen, Listener, speak } from '../core/speech';
 import { Icon } from './Icon';
 import { Field, Segmented } from './kit';
 
 const NEEDS: { id: Need; title: string; text: string; icon: string; tone: string }[] = [
-  { id: 'vision', title: 'Seeing', text: 'Spoken warnings, reading, describing what is around', icon: 'eye', tone: 'visual' },
-  { id: 'hearing', title: 'Hearing', text: 'Sound alerts with vibration, captions, sign language', icon: 'ear', tone: 'hearing' },
-  { id: 'mobility', title: 'Moving', text: 'Hands-free control, accessible routes, hazard map', icon: 'wheel', tone: 'movement' }
+  { id: 'vision', title: 'Seeing', text: 'Voice control and reading aloud', icon: 'eye', tone: 'visual' },
+  { id: 'hearing', title: 'Hearing', text: 'Captions, signs and vibration', icon: 'ear', tone: 'hearing' },
+  { id: 'mobility', title: 'Moving', text: 'Head gestures and route help', icon: 'wheel', tone: 'movement' }
 ];
 
 const INTRO = 'Welcome to Guide. You can set it up by voice. Say seeing, hearing, or moving, for each kind of help you need. Then say continue.';
@@ -27,36 +27,42 @@ export function Onboarding() {
   stepRef.current = step;
   const rec = useRef<Listener | null>(null);
   const [voiceOn, setVoiceOn] = useState(false);
+  const [notice, setNotice] = useState('');
+  const generation = useRef(0);
 
   // Set up by voice: works without seeing the screen.
   const voiceSetup = () => {
-    if (rec.current) return;
+    const token = ++generation.current;
+    if (voiceOn) { rec.current?.stop(); rec.current = null; setVoiceOn(false); setNotice(''); return; }
     setVoiceOn(true);
-    void speak(INTRO, { interrupt: true, force: true }).then(() => {
-      rec.current = listen({
-        continuous: true,
-        onText: (t, final) => {
-          if (!final) return;
-          const w = t.toLowerCase();
-          const pick = (n: Need, label: string) => { if (!needsRef.current.includes(n)) { toggle(n); speak(`${label} selected.`, { force: true, interrupt: true }); } };
-          if (/see|seeing|blind|vision|देख/.test(w)) pick('vision', 'Seeing');
-          if (/hear|hearing|deaf|सुन/.test(w)) pick('hearing', 'Hearing');
-          if (/mov|wheel|walk|चल/.test(w)) pick('mobility', 'Moving');
-          if (/hindi|हिंदी/.test(w)) updateProfile({ language: 'hi-IN' });
-          if (/continue|next|done|start|finish|skip|आगे/.test(w)) {
-            if (stepRef.current === 0) { setStep(1); speak('Optional details. Say continue to start using Guide.', { force: true, interrupt: true }); }
-            else { rec.current?.stop(); rec.current = null; finish(); }
-          }
-        },
-        onError: () => setVoiceOn(false)
-      });
+    setNotice('Preparing voice setup…');
+    rec.current = listen({
+      background: true,
+      onStatus: message => { setNotice(message); if (message === 'Listening') void speak(INTRO, { interrupt: true, force: true }); },
+      continuous: true,
+      onText: (t, final) => {
+        if (!final || token !== generation.current) return;
+        const w = t.toLowerCase();
+        const pick = (n: Need, label: string) => { if (!needsRef.current.includes(n)) { needsRef.current = [...needsRef.current, n]; setNeeds(needsRef.current); speak(`${label} selected.`, { force: true, interrupt: true }); } };
+        if (/see|seeing|blind|vision|देख/.test(w)) pick('vision', 'Seeing');
+        if (/hear|hearing|deaf|सुन/.test(w)) pick('hearing', 'Hearing');
+        if (/mov|wheel|walk|चल/.test(w)) pick('mobility', 'Moving');
+        if (/hindi|हिंदी/.test(w)) updateProfile({ language: 'hi-IN' });
+        if (/continue|next|done|start|finish|skip|आगे/.test(w)) {
+          if (stepRef.current === 0) { setStep(1); speak('Guide may miss hazards. Keep using your mobility aid. Say continue to start using Guide.', { force: true, interrupt: true }); }
+          else { rec.current?.stop(); rec.current = null; finish(); }
+        }
+      },
+      onError: (m) => { setVoiceOn(false); setNotice(m); rec.current = null; },
+      onEnd: () => { setVoiceOn(false); setNotice(''); }
     });
   };
-  useEffect(() => { if (isNative) voiceSetup(); return () => { rec.current?.stop(); rec.current = null; }; }, []); // eslint-disable-line
+  useEffect(() => () => { generation.current++; rec.current?.stop(); rec.current = null; }, []);
 
   const finish = () => {
+    generation.current++; rec.current?.stop(); rec.current = null;
     updateProfile({ ...defaultsForNeeds(needsRef.current), wakeName: name.trim(), contactName: contactName.trim(), contactPhone: contactPhone.trim(), onboarded: true });
-    speak('Guide is ready. The Stop button is always at the bottom centre.', { interrupt: true, force: !needs.includes('hearing') || needs.includes('vision') });
+    if (!needsRef.current.includes('hearing')) void speak('Guide is ready. Say help for commands, or use the Stop button at the bottom centre.', { interrupt: true });
   };
 
   return (
@@ -65,9 +71,10 @@ export function Onboarding() {
         <>
           <div className="ob-hero">
             <div className="ob-mark" aria-hidden><Icon name="target" size={34} /></div>
-            <h1 id="ob-title" tabIndex={-1}>One assistant for seeing, hearing and moving</h1>
-            <p className="muted">Pick everything that applies. You can change it any time.</p>
-            <button className="link-btn" onClick={voiceSetup}><Icon name="mic" size={18} /> {voiceOn ? 'Listening: say seeing, hearing, moving, then continue' : 'Set up by voice'}</button>
+            <h1 id="ob-title" tabIndex={-1}>How can Guide help?</h1>
+            <p className="muted">Choose one or more. Select Seeing and Hearing together for touch and Braille.</p>
+            <button className="link-btn" onClick={voiceSetup}><Icon name="mic" size={18} /> {voiceOn ? 'Stop voice setup' : 'Set up by voice'}</button>
+            {notice && <p role="status">{notice}</p>}
           </div>
           <div className="need-list" role="group" aria-label="Assistance needs">
             {NEEDS.map((n) => (
@@ -90,9 +97,12 @@ export function Onboarding() {
       ) : (
         <>
           <div className="ob-hero">
-            <h1 id="ob-title" tabIndex={-1}>Two optional details</h1>
-            <p className="muted">Both stay on this phone. Skip if you like.</p>
+            <h1 id="ob-title" tabIndex={-1}>Finish setup</h1>
+            <p className="muted">Guide may miss hazards. Keep using your cane, guide dog or other mobility aid.</p>
           </div>
+          {!needs.includes('hearing') && (needs.includes('vision') || needs.includes('mobility')) && <p>Voice control will request microphone access. Tap Stop to turn it off.</p>}
+          {voiceOn && <button className="link-btn" onClick={voiceSetup}>Stop voice setup</button>}
+          <details className="directory"><summary>Optional name and trusted contact</summary>
           <div className="card stack">
             <Field label="Your name, so Guide can alert you when someone calls it" value={name} onChange={setName} placeholder="e.g. Asha" />
           </div>
@@ -102,6 +112,7 @@ export function Onboarding() {
             <Field label="Name" value={contactName} onChange={setContactName} placeholder="e.g. Ravi" />
             <Field label="Phone" value={contactPhone} onChange={setContactPhone} type="tel" inputMode="tel" placeholder="+91…" />
           </div>
+          </details>
           <div className="ob-actions">
             <button className="btn btn-ghost" onClick={() => setStep(0)}>Back</button>
             <button className="btn btn-primary btn-big" onClick={finish}>Start using Guide</button>

@@ -1,14 +1,14 @@
 /* Guide: calm, spacious, high-contrast. One column, big targets, secondary options folded away. */
 
 :root {
-  --bg: #f6f4ef;
+  --bg: #fbf7ee;
   --surface: #ffffff;
   --surface-2: #f0ede6;
   --ink: #14171f;
   --muted: #5d6272;
   --line: #e4e0d6;
   --focus: #1f5eff;
-  --primary: #14171f;
+  --primary: #201e20;
   --on-primary: #ffffff;
   --danger: #d92d20;
   --danger-soft: #fde8e6;
@@ -17,10 +17,10 @@
   --ok: #157f4f;
   --ok-soft: #e1f4ea;
 
-  --visual: #c98a00;  --visual-soft: #fff4d4;
-  --hearing: #2f5fd0; --hearing-soft: #e7eeff;
-  --movement: #177a52; --movement-soft: #e0f3ea;
-  --touch: #6a49d8;   --touch-soft: #efeaff;
+  --visual: #6e4700;  --visual-soft: #ffe492;
+  --hearing: #134576; --hearing-soft: #c8e7ff;
+  --movement: #335127; --movement-soft: #d9ebc3;
+  --touch: #7a2445;   --touch-soft: #f9c7dc;
 
   --radius: 20px;
   --radius-sm: 14px;
@@ -458,3 +458,40 @@ a { color: var(--focus); }
 .wf-steps li.done { text-decoration: line-through; }
 
 @media (max-width: 440px) { .stack > .segmented button { padding: 0 8px; font-size: 0.9rem; } }
+
+/* Keep commands and alerts in the reading flow, clear of the bottom controls. */
+.home, .onboarding { max-width: 560px; gap: 22px; }
+.home-head { align-items: center; }
+.home-head h1 { font-size: clamp(1.55rem, 7vw, 2.1rem); letter-spacing: -.05em; }
+.profile-chip { padding: 0; min-width: 50px; min-height: 50px; justify-content:center; }
+.home .pick-grid { display: flex; flex-direction: column; border-radius: 24px; gap: 0; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.home .pick { display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 15px; min-height: 76px; padding: 14px 16px; border: 0; border-radius: 0; box-shadow: none; }
+.home .pick:focus-visible { outline-offset: -4px; }
+.home .pick + .pick { border-top: 1px solid var(--line); }
+.home .pick-icon { width: 46px; height: 46px; flex: none; }
+.home .pick-title { font-size: 1.03rem; flex: 1; }
+.home .ask-card { padding: 18px; gap: 14px; }
+.home .ask-icon { color: #211d21; background: #fac7dc; border-radius: 50%; }
+.home .ask-card .muted { opacity: .88; }
+.directory summary { cursor: pointer; font-size: 1rem; font-weight: 650; padding: 14px 0; min-height: 52px; }
+.directory[open] { padding-bottom: 12px; }
+.ob-hero { padding-top: 0; }
+.ob-hero h1 { font-size: clamp(1.55rem, 6vw, 2rem); letter-spacing: -.04em; }
+.ob-mark { background: #f8c3d8; color: #291f28; border-radius: 50%; width: 48px; height: 48px; }
+.need-list { gap: 10px; }
+.need { padding: 14px; min-height: 76px; gap: 12px; }
+.need-icon { width: 44px; height: 44px; }
+.need-text span { font-size: .89rem; }
+.onboarding { padding-bottom: 30px; }
+.onboarding .link-btn, .sheet .link-btn { min-height: 48px; }
+.ask-row { flex-wrap: wrap; }
+.ask-row input { min-width: 110px; }
+.voice-pill { position: relative; display:flex; min-height:48px; bottom:auto; right:auto; margin:12px auto 0; max-width:min(92vw,530px); border-radius:16px; }
+.voice-pill span { white-space:normal; overflow-wrap:anywhere; }
+:root[data-theme='dark'] .voice-pill.on { color:#111; }
+@media(max-width: 380px) {
+  .screen { padding-inline: 14px; }
+  .tab { min-width:0; padding-inline:1px; font-size:.7rem; }
+  .home .pick { padding: 12px; gap: 10px; }
+  .need { gap: 10px; padding: 12px 10px; }
+}

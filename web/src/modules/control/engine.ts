@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { CameraSession, watchFrames } from '../../core/camera';
 import { announce, onStopAll } from '../../core/feedback';
 import { vibrate } from '../../core/haptics';
 import { faceLandmarker, videoTs } from '../../core/models';
@@ -36,6 +37,7 @@ export class OneEuro {
 export class GestureGate {
   private since: number | null = null;
   private latched = false;
+  reset() { this.since = null; this.latched = false; }
   update(value: number, high: number, holdMs: number, now: number): boolean {
     const low = high * 0.6;
     if (this.latched) { if (value < low) { this.latched = false; this.since = null; } return false; }
@@ -56,6 +58,7 @@ export type GestureName = 'smile' | 'brows' | 'mouth';
 export interface ControlState {
   running: boolean;
   loading: boolean;
+  pending: string;
   error: string | null;
   pointer: boolean;
   cursor: { x: number; y: number } | null;
@@ -67,7 +70,7 @@ export interface ControlState {
 }
 
 let state: ControlState = {
-  running: false, loading: false, error: null, pointer: true, cursor: null, dwell: 0,
+  running: false, loading: false, pending: '', error: null, pointer: true, cursor: null, dwell: 0,
   values: { smile: 0, brows: 0, mouth: 0 }, hold: { smile: 0, brows: 0, mouth: 0 }, last: null, faceSeen: false
 };
 const listeners = new Set<() => void>();
@@ -77,8 +80,7 @@ export function useControl(): ControlState {
 }
 
 let video: HTMLVideoElement | null = null;
-let stream: MediaStream | null = null;
-let raf = 0;
+let stopFrames: (() => void) | undefined;
 let neutral: { x: number; y: number } | null = null;
 let baseline: Record<GestureName, number> = { smile: 0, brows: 0, mouth: 0 };
 const fx = new OneEuro();
@@ -87,7 +89,23 @@ const gates: Record<GestureName, GestureGate> = { smile: new GestureGate(), brow
 let dwellAnchor: { x: number; y: number; since: number; target: Element | null } | null = null;
 let dwellDone = false;
 let calibrateNext = false;
-let lastFrame = 0;
+function releaseGestures() {
+  Object.values(gates).forEach(g => g.reset());
+  dwellAnchor = null;
+  dwellDone = false;
+}
+
+const camera = new CameraSession(({ running, pending, error }) => {
+  if (!running) {
+    stopFrames?.();
+    stopFrames = undefined;
+    neutral = null;
+    releaseGestures();
+    set({ cursor: null, dwell: 0, faceSeen: false, last: null,
+      values: { smile: 0, brows: 0, mouth: 0 }, hold: { smile: 0, brows: 0, mouth: 0 } });
+  }
+  set({ running, pending, loading: !!pending, error });
+});
 
 const GAIN = 3.2;
 
@@ -123,18 +141,19 @@ function score(categories: { categoryName: string; score: number }[], names: str
   return s / names.length;
 }
 
-async function loop() {
-  raf = requestAnimationFrame(loop);
-  if (!video || video.readyState < 2) return;
-  const now = performance.now();
-  if (now - lastFrame < 33) return;
-  lastFrame = now;
+async function loop(preview: HTMLVideoElement, now: number) {
   const lm = await faceLandmarker();
-  if (!state.running || !video) return;
-  const res = lm.detectForVideo(video, videoTs());
+  if (!state.running || preview !== video) return;
+  const res = lm.detectForVideo(preview, videoTs());
   const face = res.faceLandmarks?.[0];
   const cats = res.faceBlendshapes?.[0]?.categories ?? [];
-  if (!face) { set({ faceSeen: false, dwell: 0 }); return; }
+  if (!face || res.faceLandmarks.length !== 1) {
+    releaseGestures();
+    set({ faceSeen: false, dwell: 0, cursor: null,
+      last: face ? 'Only one face can control the pointer.' : null,
+      values: { smile: 0, brows: 0, mouth: 0 }, hold: { smile: 0, brows: 0, mouth: 0 } });
+    return;
+  }
   const p = getProfile();
   const raw: Record<GestureName, number> = {
     smile: score(cats, ['mouthSmileLeft', 'mouthSmileRight']),
@@ -143,7 +162,9 @@ async function loop() {
   };
   const nose = face[1];
   if (calibrateNext || !neutral) {
+    releaseGestures();
     neutral = { x: nose.x, y: nose.y };
+    if (calibrateNext) announce('Pointer centered.');
     baseline = { ...raw };
     calibrateNext = false;
     fx.reset(); fy.reset();
@@ -167,6 +188,7 @@ async function loop() {
     hold[g] = gates[g].progress(values[g], high, p.holdMs, now);
   });
 
+  if (!state.running) return;
   // Dwell selection: rest the pointer on a control for the dwell time.
   let dwell = 0;
   if (cursor) {
@@ -179,40 +201,30 @@ async function loop() {
       if (dwell >= 1) { dwellDone = true; vibrate([40]); (target as HTMLElement).focus(); (target as HTMLElement).click(); set({ last: 'dwell: click' }); dwell = 0; }
     }
   }
-  set({ cursor, values, hold, dwell, faceSeen: true });
+  if (state.running) set({ cursor, values, hold, dwell, faceSeen: true });
 }
 
 export async function startControl() {
-  if (state.running) return;
-  set({ loading: true, error: null });
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-    video = document.createElement('video');
-    video.muted = true; video.playsInline = true;
-    video.srcObject = stream;
-    await video.play();
-    await faceLandmarker();
-    neutral = null;
-    set({ running: true, loading: false });
-    raf = requestAnimationFrame(loop);
-    announce('Hands-free control on. Keep a neutral face for a moment.');
-  } catch (e: any) {
-    stopControl();
-    set({ loading: false, error: e?.name === 'NotAllowedError' ? 'Camera permission was denied.' : `Hands-free control could not start: ${e?.message ?? e}` });
-  }
+  if (state.running || state.loading) return;
+  const preview = document.createElement('video');
+  video = preview;
+  if (!await camera.start('user', () => preview, faceLandmarker) || video !== preview || !state.running) return;
+  stopFrames = watchFrames(preview, 20, loop, camera.stop);
+  announce('Hands-free control on. Face the camera with a relaxed expression.');
 }
 
 export function stopControl() {
-  cancelAnimationFrame(raf);
-  stream?.getTracks().forEach((t) => t.stop());
-  stream = null;
+  camera.stop();
   video = null;
-  dwellAnchor = null;
-  set({ running: false, loading: false, cursor: null, dwell: 0, faceSeen: false });
 }
 
-export function recalibrate() { calibrateNext = true; announce('Calibrated. This is your neutral position.'); }
+export function recalibrate() {
+  if (!state.running) { announce('Turn on hands-free control first.'); return; }
+  calibrateNext = true;
+  set({ last: 'Keep a relaxed expression and look straight ahead.' });
+}
 export function setPointer(on: boolean) { set({ pointer: on, cursor: on ? state.cursor : null }); }
 export function controlVideo() { return video; }
 
 onStopAll(stopControl);
+if (typeof window !== 'undefined') window.addEventListener('pagehide', stopControl);

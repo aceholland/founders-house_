@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { announce, feedback, FeedbackEvent, onStopAll, Priority } from '../../core/feedback';
+import { announce, feedback, FeedbackEvent, Priority } from '../../core/feedback';
 import { useCamera, useFrameLoop } from '../../core/camera';
 import { objectDetector, videoTs } from '../../core/models';
 import { useRoute } from '../../core/nav';
@@ -23,8 +23,7 @@ export function GuideScreen() {
   const p = useProfile();
   const { params } = useRoute();
   const cam = useCamera('environment');
-  const [loading, setLoading] = useState(false);
-  const [active, setActive] = useState(false);
+  const active = cam.running;
   const [usePinsGps, setUsePinsGps] = useState(false);
   const tilt = useTilt(active);
   const route = useActiveRoute();
@@ -34,6 +33,7 @@ export function GuideScreen() {
   const lastSteer = useRef<{ word: string; at: number }>({ word: '', at: 0 });
   const [stats, setStats] = useState({ fps: 0, ms: 0, tilt: null as number | null });
   const [readout, setReadout] = useState<FeedbackEvent | null>(null);
+  const [answer, setAnswer] = useState('');
   const [calDistance, setCalDistance] = useState('2');
   const [calMsg, setCalMsg] = useState('');
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -49,40 +49,56 @@ export function GuideScreen() {
   const wheels = !aid.stepsAllowed;
   const clearance = Math.max(aid.minWidthCm, p.widthCm) / 100 + 0.3;
 
-  const stop = () => {
-    setActive(false);
-    cam.stop();
-    beacon.current.stop();
-    feedback.clear('guide');
-    feedback.clear('guide-pins');
-    feedback.clear('steer');
-    risk.current.reset();
-    tracker.current.reset();
-    setReadout(null);
-  };
+  const stop = cam.stop;
+  useEffect(() => {
+    if (!active) {
+      setAnswer('');
+      setReadout(null);
+      setSteer(null);
+      return;
+    }
+    return () => {
+      beacon.current.stop();
+      feedback.clear('guide');
+      feedback.clear('guide-pins');
+      feedback.clear('steer');
+      risk.current.reset();
+      tracker.current.reset();
+      frameTimes.current = [];
+      lastObs.current = [];
+      allObs.current = [];
+      autoAnnounced.current = false;
+      const c = overlay.current;
+      if (c) c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+    };
+  }, [active]);
 
   const start = async () => {
-    await requestMotionPermission();
-    setLoading(true);
-    const ok = await cam.start('environment');
-    if (ok) {
-      try { await objectDetector(); setActive(true); announce('Guide on. I will stay quiet while the path is clear.'); }
-      catch (e) { console.error(e); cam.stop(); announce('The obstacle model could not load.'); }
-    }
-    setLoading(false);
+    if (cam.pending || active) return;
+    void requestMotionPermission();
+    if (await cam.start('environment', objectDetector)) announce('Guide on. Keep using your cane.');
   };
 
-  useEffect(() => onStopAll(() => { setActive(false); beacon.current.stop(); }), []);
-  useEffect(() => () => { beacon.current.stop(); feedback.clear('guide'); feedback.clear('guide-pins'); }, []);
-  useEffect(() => { if (params.get('auto') === '1' && !active && !loading) void start(); }, []); // eslint-disable-line
+  useEffect(() => {
+    if (params.get('auto') !== '1') return;
+    const timer = setTimeout(() => void start(), 0);
+    return () => clearTimeout(timer);
+  }, [params]); // eslint-disable-line
 
   const summary = (): string => {
+    if (!frameTimes.current.length) return 'Looking for the first camera reading.';
     const items = [...allObs.current].sort((a, b) => (a.metres ?? 99) - (b.metres ?? 99)).slice(0, 4);
     if (!items.length) return 'No obstacles detected by the camera. Keep checking with your cane.';
     return items.map((o) => describeObservation(o, false)).join('. ') + '.';
   };
 
-  useFrameLoop(active, cam.videoRef, 12, async (v, now) => {
+  const describe = () => {
+    const text = active ? summary() : 'Start the guide first.';
+    setAnswer(text);
+    announce(text);
+  };
+
+  useFrameLoop(cam, 12, async (v, now) => {
     const det = await objectDetector();
     const t0 = performance.now();
     const res = det.detectForVideo(v, videoTs());
@@ -109,10 +125,10 @@ export function GuideScreen() {
     let event = risk.current.prioritize(list, p.sensitivity, stopRangeFor(speed, wheels));
     // Suggest the clearer side when the hazard is straight ahead.
     const top = risk.current.top;
-    if (event && top && top.direction === 'ahead') {
+    if (event && event.priority !== Priority.DANGER && top && top.direction === 'ahead') {
       const unranged = observations.filter((o) => o.metres === null && OBSTACLE_WEIGHT[o.label] !== undefined).map((o) => o.direction);
       const side = clearerSide(list.filter((o) => o !== top), unranged, 2 + 2.5 * p.sensitivity, top.pan);
-      if (side) event = { ...event, key: `${event.key}-${side}`, message: `${event.message}. ${event.priority === Priority.DANGER ? 'Try' : 'Clearer on your'} ${side}` };
+      if (side) event = { ...event, key: `${event.key}-${side}`, message: `${event.message}. Check your ${side}` };
     }
     feedback.replace('guide', event ? [event] : []);
 
@@ -125,7 +141,7 @@ export function GuideScreen() {
         const changed = cue.word !== lastSteer.current.word;
         if (cue.word !== 'on course' && (changed || now - lastSteer.current.at > 6000)) {
           feedback.replace('steer', [{ key: `steer-${cue.word}`, priority: Priority.INFO, risk: 0.1, message: `${cue.word[0].toUpperCase()}${cue.word.slice(1)}${cue.remaining > 20 ? `, ${Math.round(cue.remaining / 10) * 10} metres to go` : ''}`, haptic: 'none' }]);
-          if (p.vibration) vibrate(cue.alphaDeg < 0 ? [60, 90, 60] : [60, 90, 60, 90, 60]);
+          if (p.vibration && feedback.current?.priority === Priority.INFO) vibrate(cue.alphaDeg < 0 ? [60, 90, 60] : [60, 90, 60, 90, 60]);
           lastSteer.current = { word: cue.word, at: now };
         } else if (cue.word === 'on course' && changed) { feedback.clear('steer'); lastSteer.current = { word: cue.word, at: now }; }
         // Beacon from the target's direction; higher pitch when facing the right way (Soundscape).
@@ -148,6 +164,8 @@ export function GuideScreen() {
       } else feedback.clear('guide-pins');
     }
 
+    if (!usePinsGps || !geo.fix || geo.fix.accuracy >= 40) feedback.clear('guide-pins');
+    if (!route || !geo.fix || geo.fix.accuracy >= 50 || h === null) feedback.clear('steer');
     if (p.spatialTones && event && event.pan !== undefined) {
       beacon.current.set(event.pan, risk.current.top?.metres ?? 1, event.priority === Priority.DANGER);
     } else beacon.current.stop();
@@ -185,7 +203,7 @@ export function GuideScreen() {
   useVoiceActions('Guide', [
     { say: ['start', 'start guide', 'शुरू करो'], run: () => { if (!active) void start(); } },
     { say: ['stop guide', 'stop camera', 'pause guide'], run: stop },
-    { say: ["what's ahead", 'what is ahead', 'what is in front', 'what do you see', 'describe', 'आगे क्या है'], run: () => announce(active ? summary() : 'Say start first.') },
+    { say: ["what's ahead", 'what is ahead', 'what is in front', 'what do you see', 'describe', 'आगे क्या है'], run: describe },
     { say: ['beep on', 'beacon on'], run: () => updateProfile({ spatialTones: true }) },
     { say: ['beep off', 'beacon off'], run: () => updateProfile({ spatialTones: false }) },
     { say: ['use my location', 'hazards on'], run: () => setUsePinsGps(true) },
@@ -204,11 +222,11 @@ export function GuideScreen() {
         <div className="camera">
           <video ref={cam.videoRef} playsInline muted aria-hidden />
           <canvas ref={overlay} aria-hidden />
-          {!active && <div className="camera-idle"><p>{loading ? 'Starting camera and model…' : 'Hold the phone upright at chest height, camera facing forward.'}</p></div>}
-          {active && <div className="camera-status"><Pill kind="live">Live</Pill><Pill>{stats.fps} fps · {stats.ms} ms</Pill></div>}
+          {!active && <div className="camera-idle"><p role="status">{cam.pending || 'Hold the phone upright at chest height, camera facing forward.'}</p></div>}
+          {active && <div className="camera-status"><Pill kind="live">Live</Pill></div>}
         </div>
         <Big className={readout?.priority === Priority.DANGER ? 'danger' : readout ? 'warn' : ''}>
-          {active ? (readout ? readout.message : 'Quiet: nothing in your path') : 'Guide is off'}
+          {active ? (readout?.message || (frameTimes.current.length ? 'Scanning · No warning right now' : 'Analyzing the first frame…')) : cam.pending || 'Guide is off'}
         </Big>
         {route && (
           <div className="route-strip">
@@ -218,19 +236,20 @@ export function GuideScreen() {
         )}
       </Card>
 
-      {cam.error && <Note kind="warn">{cam.error}</Note>}
+      {cam.error && <div role="alert"><Note kind="warn">{cam.error}</Note></div>}
 
       <div className="button-row">
-        {active
-          ? <Button kind="danger" big icon="stop" onClick={stop}>Stop guide</Button>
-          : <Button kind="primary" big icon="eye" onClick={start} disabled={loading}>{loading ? 'Starting…' : 'Start guide'}</Button>}
-        <Button big icon="sound" onClick={() => announce(active ? summary() : 'Start the guide first.')} disabled={!active}>What's ahead?</Button>
+        {active || cam.pending
+          ? <Button kind="danger" big icon="stop" onClick={stop}>{active ? 'Stop guide' : 'Cancel'}</Button>
+          : <Button kind="primary" big icon="eye" onClick={start}>Start guide</Button>}
+        {active && <Button big icon="sound" onClick={describe}>What's ahead?</Button>}
       </div>
+      {answer && <p role="status">Last description · {answer}</p>}
 
-      <Card>
+      <More title="Warning preferences">
         <Toggle label="Directional beep" hint="A beep from the hazard's side that speeds up as it gets closer" checked={p.spatialTones} onChange={(v) => updateProfile({ spatialTones: v })} />
         <Slider label="Warn me from" value={p.sensitivity} min={0} max={1} step={0.05} format={(v) => `${(2 + 2.5 * v).toFixed(1)} m`} onChange={(v) => updateProfile({ sensitivity: v })} />
-      </Card>
+      </More>
 
       <More title="Reported hazards (shared map)">
         <Toggle label="Use my location" hint="Warns about kerbs, steps and blocked paths that others reported nearby" checked={usePinsGps} onChange={setUsePinsGps} />
@@ -243,6 +262,7 @@ export function GuideScreen() {
       </More>
 
       <More title="Distance and camera">
+        {active && <p className="muted small">Camera analysis · {stats.fps} fps · {stats.ms} ms</p>}
         <p className="muted small">
           Distance comes from where an object meets the ground (using your phone height and tilt) and from its typical size.
           {pitchDeg !== null ? ` Current camera tilt: ${pitchDeg}° down.` : ' No tilt sensor reading, so only typical size is used.'}

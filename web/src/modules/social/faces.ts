@@ -104,14 +104,19 @@ const KEY = 'guide.faces.v1';
 function load(): Person[] { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]'); } catch { return []; } }
 let people: Person[] = load();
 const listeners = new Set<() => void>();
-function save() { try { localStorage.setItem(KEY, JSON.stringify(people)); } catch { /* ignore */ } listeners.forEach((l) => l()); }
+function save(next: Person[]) {
+  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { return false; }
+  people = next;
+  listeners.forEach((l) => l());
+  return true;
+}
 export function usePeople(): Person[] { return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => people); }
 export function allPeople() { return people; }
 export function addPerson(name: string, vector: number[]) {
-  people = [...people.filter((p) => p.name.toLowerCase() !== name.toLowerCase()), { id: Math.random().toString(36).slice(2, 9), name, vector: vector.map((x) => Math.round(x * 1e5) / 1e5), enrolledAt: Date.now() }].slice(-MAX_PEOPLE);
-  save();
+  const next = [...people.filter((p) => p.name.toLowerCase() !== name.toLowerCase()), { id: Math.random().toString(36).slice(2, 9), name, vector: vector.map((x) => Math.round(x * 1e5) / 1e5), enrolledAt: Date.now() }].slice(-MAX_PEOPLE);
+  return save(next);
 }
-export function removePerson(id: string) { people = people.filter((p) => p.id !== id); save(); }
+export function removePerson(id: string) { return save(people.filter((p) => p.id !== id)); }
 
 /* ------------------------- Embedding ------------------------- */
 
@@ -148,6 +153,7 @@ export async function embedFace(frame: HTMLCanvasElement): Promise<FaceReading> 
   const res = lm.detectForVideo(frame, videoTs());
   const faces = res.faceLandmarks ?? [];
   if (!faces.length) return { ok: false, reason: 'No face in view.' };
+  if (faces.length > 1) return { ok: false, reason: 'Please keep only one face in view.' };
   const W = frame.width, H = frame.height;
   const face = faces.map((f) => ({ f, d: Math.abs(f[1].x - 0.5) })).sort((a, b) => a.d - b.d)[0].f;
   if (face.length < 364) return { ok: false, reason: 'Face alignment was unavailable. Try a frontal view.' };

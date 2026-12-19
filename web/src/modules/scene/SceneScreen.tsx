@@ -33,19 +33,20 @@ export function SceneScreen() {
   const [mode, setMode] = useState<'clock' | 'sides'>('clock');
   const [text, setText] = useState('');
   const [live, setLive] = useState<Observation[]>([]);
-  const [loading, setLoading] = useState(false);
+  const describeOnFrame = useRef(false);
   const latest = useRef<Observation[]>([]);
 
   const start = async () => {
-    await requestMotionPermission();
-    setLoading(true);
-    if (await cam.start('environment')) {
-      try { await objectDetector(); } catch { announce('The recognition model could not load.'); }
-    }
-    setLoading(false);
+    if (cam.pending || cam.running) return;
+    void requestMotionPermission();
+    setText('');
+    setLive([]);
+    latest.current = [];
+    describeOnFrame.current = true;
+    await cam.start('environment', objectDetector);
   };
 
-  useFrameLoop(cam.running, cam.videoRef, 6, async (v) => {
+  useFrameLoop(cam, 6, async (v) => {
     const det = await objectDetector();
     const res = det.detectForVideo(v, videoTs());
     const W = v.videoWidth, H = v.videoHeight;
@@ -56,9 +57,11 @@ export function SceneScreen() {
     } as Box, model, 0.9));
     latest.current = obs;
     setLive(obs);
+    if (describeOnFrame.current) describe();
   });
 
   const describe = () => {
+    describeOnFrame.current = false;
     const t = summarize(latest.current, mode === 'clock');
     setText(t);
     announce(t);
@@ -66,16 +69,20 @@ export function SceneScreen() {
 
   const save = () => {
     const objects = Array.from(new Set(latest.current.map((o) => nameOf(o.label))));
-    const place = prompt('Name this place (for example: kitchen, office desk)') ?? '';
-    const note = prompt('What should I remember? (for example: keys on the shelf by the door)') ?? '';
+    const place = prompt('Name this place, such as the kitchen or your desk.');
+    if (place === null) return;
+    const note = prompt('What should I remember? For example, keys on the shelf by the door.');
+    if (note === null) return;
     if (!note.trim() && !objects.length) return;
     remember(place.trim(), note.trim() || `Seen: ${objects.join(', ')}`, objects);
+    setText('Saved in memory.');
     announce('Saved. Ask "where did I leave…" any time.');
   };
 
   useVoiceActions('Describe', [
     { say: ['open camera', 'start', 'camera'], run: () => void start() },
-    { say: ['describe', 'describe now', 'what do you see', "what's around", 'what is around', 'क्या दिख रहा है'], run: () => { if (cam.running) describe(); else void start().then(() => setTimeout(describe, 2500)); } },
+    { say: ['describe', 'describe now', 'what do you see', "what's around", 'what is around', 'क्या दिख रहा है'], run: () => { if (cam.running) describe(); else void start(); } },
+    { say: ['stop camera', 'close camera'], run: cam.stop },
     { say: ['clock directions'], run: () => setMode('clock') },
     { say: ['left and right', 'sides'], run: () => setMode('sides') },
     { say: ['remember this', 'save this place'], run: (rest) => { const objects = Array.from(new Set(latest.current.map((o) => nameOf(o.label)))); remember('', rest || `Seen: ${objects.join(', ')}`, objects); announce('Saved.'); } },
@@ -87,16 +94,17 @@ export function SceneScreen() {
       <Card className="camera-card">
         <div className="camera">
           <video ref={cam.videoRef} playsInline muted aria-hidden />
-          {!cam.running && <div className="camera-idle"><p>{loading ? 'Starting…' : 'Point the camera where you want to know more.'}</p></div>}
+          {!cam.running && <div className="camera-idle"><p role="status">{cam.pending || 'Point at what you want described.'}</p></div>}
         </div>
         {cam.running && <p className="muted small center">{live.length ? `${live.length} thing${live.length === 1 ? '' : 's'} in view` : 'Looking…'}</p>}
       </Card>
 
-      {cam.error && <Note kind="warn">{cam.error}</Note>}
-
-      {!cam.running
-        ? <Button kind="primary" big icon="camera" onClick={start} disabled={loading}>{loading ? 'Starting…' : 'Open camera'}</Button>
-        : <Button kind="primary" big icon="sound" onClick={describe}>Describe now</Button>}
+      {cam.error && <div role="alert"><Note kind="warn">{cam.error}</Note></div>}
+      <div className="button-row">
+        {!cam.running && !cam.pending && <Button kind="primary" big icon="camera" onClick={start}>Open camera and describe</Button>}
+        {cam.running && <Button kind="primary" big icon="sound" onClick={describe}>Describe now</Button>}
+        {(cam.pending || cam.running) && <Button kind="danger" big icon="stop" onClick={cam.stop}>{cam.running ? 'Stop camera' : 'Cancel'}</Button>}
+      </div>
 
       {text && <Card><Big>{text}</Big></Card>}
 

@@ -4,7 +4,7 @@ import { Facing, useCamera, useFrameLoop } from '../../core/camera';
 import { vibrate } from '../../core/haptics';
 import { faceLandmarker, videoTs } from '../../core/models';
 import { tone } from '../../core/spatial';
-import { Big, Button, Card, Note, Screen, Segmented, Toggle } from '../../ui/kit';
+import { Big, Button, Card, More, Note, Screen, Segmented, Toggle } from '../../ui/kit';
 import { KnownPeople } from './KnownPeople';
 import { useVoiceActions } from '../../core/voice';
 
@@ -54,7 +54,23 @@ export function SocialScreen() {
   const stable = useRef<{ expr: Expr; since: number; cued: Expr }>({ expr: 'neutral', since: 0, cued: 'neutral' });
   const jaw = useRef<number[]>([]);
 
-  useFrameLoop(cam.running, cam.videoRef, 10, async (v, now) => {
+  const start = async (which: Facing = facing) => {
+    if (!consent) { announce('Review the camera consent first.'); return; }
+    if (cam.pending) return;
+    setFaces([]);
+    jaw.current = [];
+    stable.current = { expr: 'neutral', since: 0, cued: 'neutral' };
+    if (await cam.start(which, faceLandmarker)) announce('Face cues on.');
+  };
+  const switchCamera = (which: Facing) => {
+    setFacing(which);
+    if (cam.running || cam.pending) {
+      cam.stop();
+      if (consent) void cam.start(which, faceLandmarker);
+    }
+  };
+
+  useFrameLoop(cam, 10, async (v, now) => {
     const lm = await faceLandmarker();
     const res = lm.detectForVideo(v, videoTs());
     const list = (res.faceBlendshapes ?? []).map((b, i) => {
@@ -81,10 +97,10 @@ export function SocialScreen() {
 
   useVoiceActions('Faces', [
     { say: ['i understand', 'continue', 'i agree'], run: () => { localStorage.setItem('guide.social.consent', 'yes'); setConsent(true); } },
-    { say: ['start', 'start camera'], run: async () => { await cam.start(facing); await faceLandmarker().catch(() => undefined); } },
+    { say: ['start', 'start camera'], run: () => void start() },
     { say: ['stop camera'], run: cam.stop },
-    { say: ['front camera'], run: () => { setFacing('user'); if (cam.running) void cam.start('user'); } },
-    { say: ['back camera'], run: () => { setFacing('environment'); if (cam.running) void cam.start('environment'); } },
+    { say: ['front camera'], run: () => switchCamera('user') },
+    { say: ['back camera'], run: () => switchCamera('environment') },
     { say: ['speak expressions', 'speak changes'], run: () => setSpeakChanges(true) },
     { say: ['quiet expressions'], run: () => setSpeakChanges(false) }
   ]);
@@ -96,8 +112,8 @@ export function SocialScreen() {
           <h2 className="card-title">Before you start</h2>
           <ul className="bullets">
             <li>This is opt-in. The camera looks for faces only while this screen is open.</li>
-            <li>No faces, photos or identities are stored or recognised.</li>
-            <li>Cues describe visible movement (for example a smile), not what a person feels.</li>
+            <li>Known people is optional. It stores a name and a face template in this browser only after consent.</li>
+            <li>Cues describe visible movements such as a smile. Feelings remain private.</li>
             <li>Tell people nearby that you use an assistive camera.</li>
           </ul>
           <Button kind="primary" big onClick={() => { localStorage.setItem('guide.social.consent', 'yes'); setConsent(true); }}>I understand, continue</Button>
@@ -111,24 +127,24 @@ export function SocialScreen() {
       <Card className="camera-card">
         <div className="camera">
           <video ref={cam.videoRef} playsInline muted aria-hidden className={facing === 'user' ? 'mirror' : ''} />
-          {!cam.running && <div className="camera-idle"><p>Point the camera towards the person you are talking with.</p></div>}
+          {!cam.running && <div className="camera-idle"><p role="status">{cam.pending || 'Point at the person you are talking with.'}</p></div>}
         </div>
-        <Big>{cam.running ? (faces.length ? faces.map((f) => `${CUES[f.expr].text} (${f.side})`).join(' · ') : 'No face in view') : 'Off'}</Big>
+        <Big>{cam.running ? (faces.length ? faces.map((f) => `${CUES[f.expr].text} (${f.side})`).join(' · ') : 'No face in view') : cam.pending || 'Off'}</Big>
       </Card>
-      {cam.error && <Note kind="warn">{cam.error}</Note>}
-      {cam.running
-        ? <Button kind="danger" big icon="stop" onClick={cam.stop}>Stop</Button>
-        : <Button kind="primary" big icon="smile" onClick={async () => { await cam.start(facing); await faceLandmarker().catch(() => announce('The face model could not load.')); }}>Start</Button>}
-      <Card>
+      {cam.error && <div role="alert"><Note kind="warn">{cam.error}</Note></div>}
+      {cam.running || cam.pending
+        ? <Button kind="danger" big icon="stop" onClick={cam.stop}>{cam.running ? 'Stop' : 'Cancel'}</Button>
+        : <Button kind="primary" big icon="smile" onClick={() => void start()}>Start</Button>}
+      <More title="Camera and cues">
         <div className="row-wrap"><span className="row-label">Cue</span>
           <Segmented label="Cue type" value={cue} onChange={setCue} options={[{ value: 'vibration', label: 'Vibration' }, { value: 'tone', label: 'Quiet tone' }, { value: 'both', label: 'Both' }]} />
         </div>
         <div className="row-wrap"><span className="row-label">Camera</span>
-          <Segmented label="Camera" value={facing} onChange={(f) => { setFacing(f); if (cam.running) void cam.start(f); }} options={[{ value: 'environment', label: 'Back' }, { value: 'user', label: 'Front' }]} />
+          <Segmented label="Camera" value={facing} onChange={switchCamera} options={[{ value: 'environment', label: 'Back' }, { value: 'user', label: 'Front' }]} />
         </div>
         <Toggle label="Also speak changes" hint="Off by default, so conversations stay private" checked={speakChanges} onChange={setSpeakChanges} />
         <p className="muted small">Patterns: smile = two short taps · surprise = one tap · frown = one long buzz · talking = quick flutter.</p>
-      </Card>
+      </More>
       <KnownPeople video={cam.videoRef} running={cam.running} />
     </Screen>
   );

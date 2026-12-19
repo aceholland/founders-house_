@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { announce, onStopAll } from '../../core/feedback';
 import { grabFrame, useCamera } from '../../core/camera';
 import { cer, imageFileToCanvas, OcrLang, OcrResult, OcrWord, recognize } from '../../core/ocr';
+import { getProfile } from '../../core/profile';
 import { navigate } from '../../core/nav';
 import { canListen, listen, speak, stopSpeaking } from '../../core/speech';
 import { Big, Button, Card, More, Note, Pill, Screen, Segmented } from '../../ui/kit';
@@ -42,39 +43,67 @@ export function ReadScreen() {
   const lineIndex = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => onStopAll(() => setReading(false)), []);
-  useEffect(() => () => stopSpeaking(), []);
+  const request = useRef(0);
+  useEffect(() => {
+    const stop = () => { request.current++; setReading(false); setBusy(false); stopSpeaking(); };
+    const off = onStopAll(stop);
+    return () => { off(); stop(); };
+  }, []);
 
-  const run = async (canvas: HTMLCanvasElement) => {
+  const run = async (canvas: HTMLCanvasElement, id: number) => {
+    if (id !== request.current) return;
     setBusy(true); setError(''); setSelected(null);
     announce('Reading. Hold still.');
     try {
       const r = await recognize(canvas, lang);
+      if (id !== request.current) return;
       const w = applyCorrections(r.words, fixes.current);
       setResult(r); setWords(w);
       lineIndex.current = 0;
-      if (!w.length) announce('I could not find any text. Move closer and make sure there is light.');
+      if (!w.length) {
+        const message = 'No text found. Move closer and use brighter light.';
+        setError(message);
+        announce(message);
+      }
       else {
         const low = w.filter((x) => x.confidence < 60).length;
         announce(`${w.length} words found${low ? `, ${low} uncertain` : ''}. Reading now.`);
-        setTimeout(() => readAll(w), 600);
+        if (getProfile().speech) setTimeout(() => { if (id === request.current) readAll(w); }, 600);
       }
-    } catch (e: any) {
-      setError(`Reading failed: ${e?.message ?? e}`);
-    }
-    setBusy(false);
+    } catch {
+      if (id !== request.current) return;
+      const message = 'Reading failed. Check offline files and try again.';
+      setError(message);
+      announce(message);
+    } finally { if (id === request.current) setBusy(false); }
   };
 
   const capture = async () => {
+    if (busy || cam.pending) return;
+    setError('');
+    if (!cam.running && !(await cam.start())) return;
     const v = cam.videoRef.current;
-    if (!cam.running || !v) { await cam.start('environment'); return; }
-    await run(grabFrame(v, 2000));
+    if (!v?.srcObject) return;
+    try { await run(grabFrame(v, 2000), ++request.current); }
+    catch { setError('Check the camera picture and try again.'); }
   };
 
   const fromFile = async (f: File | undefined) => {
     if (!f) return;
-    if (f.type === 'text/plain') { const t = await f.text(); setWords(t.split(/\n/).flatMap((line, li) => line.split(/\s+/).filter(Boolean).map((text) => ({ text, confidence: 100, x0: 0, y0: 0, x1: 0, y1: 0, line: li })))); setResult(null); return; }
-    try { await run(await imageFileToCanvas(f)); } catch (e: any) { setError(e.message); }
+    cam.stop();
+    const id = ++request.current;
+    setBusy(true); setError(''); setSelected(null);
+    try {
+      if (f.type === 'text/plain' || /\.txt$/i.test(f.name)) {
+        const t = await f.text();
+        if (id !== request.current) return;
+        setWords(t.split(/\n/).flatMap((line, li) => line.split(/\s+/).filter(Boolean).map((text) => ({ text, confidence: 100, x0: 0, y0: 0, x1: 0, y1: 0, line: li }))));
+        lineIndex.current = 0;
+        setResult(null);
+        if (!t.trim()) setError('The selected document is empty.');
+      } else await run(await imageFileToCanvas(f), id);
+    } catch { if (id === request.current) setError('Could not read that file. Choose a photo or a plain text document.'); }
+    finally { if (id === request.current) setBusy(false); }
   };
 
   const readAll = (w = words) => {
@@ -106,13 +135,8 @@ export function ReadScreen() {
     listen({ onText: (t) => setFix(t), onError: setError });
   };
 
-  const voiceRead = async () => {
-    if (!cam.videoRef.current?.srcObject) { await cam.start('environment'); await new Promise((r) => setTimeout(r, 1500)); }
-    const v = cam.videoRef.current;
-    if (v && v.videoWidth) await run(grabFrame(v, 2000));
-  };
   useVoiceActions('Read', [
-    { say: ['read this', 'read page', 'read', 'scan', 'पढ़ो'], run: () => void voiceRead() },
+    { say: ['read this', 'read page', 'read', 'scan', 'पढ़ो'], run: () => void capture() },
     { say: ['open camera', 'camera'], run: () => void cam.start('environment') },
     { say: ['read aloud', 'read again', 'again'], run: () => readAll() },
     { say: ['next line', 'next'], run: () => step(1) },
@@ -140,16 +164,17 @@ export function ReadScreen() {
       <Card className="camera-card">
         <div className="camera">
           <video ref={cam.videoRef} playsInline muted aria-hidden />
-          {!cam.running && <div className="camera-idle"><p>Hold the page flat, about 25 cm away, with good light.</p></div>}
+          {!cam.running && <div className="camera-idle"><p role="status">{cam.pending || 'Hold the page flat, about 25 cm away, with good light.'}</p></div>}
         </div>
       </Card>
 
-      {(cam.error || error) && <Note kind="warn">{cam.error || error}</Note>}
+      {(cam.error || error) && <div role="alert"><Note kind="warn">{error || cam.error}</Note></div>}
 
       <div className="button-row">
-        <Button kind="primary" big icon="camera" onClick={capture} disabled={busy}>{busy ? 'Reading…' : cam.running ? 'Read this page' : 'Open camera'}</Button>
-        <Button big icon="download" onClick={() => fileInput.current?.click()} disabled={busy}>From a photo</Button>
-        <input ref={fileInput} type="file" accept="image/*,text/plain" hidden onChange={(e) => fromFile(e.target.files?.[0])} />
+        {!cam.pending && <Button kind="primary" big icon="camera" onClick={capture} disabled={busy}>{busy ? 'Reading…' : cam.running ? 'Read again' : 'Scan page'}</Button>}
+        {(cam.running || cam.pending) && <Button icon="stop" kind="danger" onClick={() => { request.current++; cam.stop(); setBusy(false); }}>{cam.running ? 'Stop camera' : 'Cancel'}</Button>}
+        {!cam.pending && <Button icon="download" onClick={() => fileInput.current?.click()} disabled={busy}>Photo or text file</Button>}
+        <input ref={fileInput} type="file" accept="image/*,text/plain" hidden onChange={(e) => { void fromFile(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
 
       {words.length > 0 && (

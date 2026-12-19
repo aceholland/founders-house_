@@ -39,8 +39,14 @@ interface State { consecutive: number; lastSeen: number; score: number; active: 
 
 export class SoundAlerts {
   private states = new Map<string, State>();
+  private previous?: { mode: SoundMode; at: number };
 
   classify(scores: Record<string, number>, sensitivity: number, now: number, mode: SoundMode = 'all'): FeedbackEvent[] {
+    if (this.previous?.mode !== mode || now <= this.previous.at || now - this.previous.at > 1600) {
+      for (const state of this.states.values()) state.consecutive = 0;
+      if (this.previous?.mode !== mode || now <= this.previous.at) this.states.clear();
+    }
+    this.previous = { mode, at: now };
     const wind = Math.max(scores['Wind'] ?? 0, scores['Wind noise (microphone)'] ?? 0, scores['Rustle'] ?? 0);
     const events: FeedbackEvent[] = [];
     // Road mode uses stricter thresholds because traffic and wind produce false alarms.
@@ -63,7 +69,7 @@ export class SoundAlerts {
     return events;
   }
 
-  reset() { this.states.clear(); }
+  reset() { this.states.clear(); this.previous = undefined; }
 }
 
 /* ------- Custom-sound trainer: a sound is learned from three examples of YAMNet score vectors ------- */
@@ -76,19 +82,21 @@ export function cosine(a: number[], b: number[]) {
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
 }
 
-/** Matches the current score vector against learned sounds; needs high similarity to every example. */
+/** Requires agreement with at least two separately recorded examples. */
 export function matchCustom(vector: number[], sounds: CustomSound[], minSimilarity = 0.86): { sound: CustomSound; similarity: number } | null {
   let best: { sound: CustomSound; similarity: number } | null = null;
   for (const s of sounds) {
+    if (s.examples.length !== 3) continue;
     const sims = s.examples.map((e) => cosine(vector, e)).sort((a, b) => b - a);
     const sim = (sims[0] + (sims[1] ?? sims[0])) / 2;
-    if (sim >= minSimilarity && (!best || sim > best.similarity)) best = { sound: s, similarity: sim };
+    if (sims[1] >= minSimilarity && (!best || sim > best.similarity)) best = { sound: s, similarity: sim };
   }
   return best;
 }
 
 /** Background-like vectors (silence, speech) are poor examples for a custom sound. */
 export function goodExample(scores: Record<string, number>): boolean {
-  const silence = scores['Silence'] ?? 0;
-  return silence < 0.5;
+  const background = ['Silence', 'Speech', 'Conversation', 'Speech synthesizer', 'Wind', 'Wind noise (microphone)', 'Noise'];
+  const peak = Math.max(0, ...Object.entries(scores).filter(([name]) => !background.includes(name)).map(([, score]) => score));
+  return peak >= 0.16 && background.every(name => (scores[name] ?? 0) < 0.5);
 }

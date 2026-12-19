@@ -11,12 +11,12 @@ export function signVideos(): Promise<SignVideo[]> {
     const seen = new Set<string>();
     return list.filter((x) => { const k = x.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
       .map((x) => ({ label: x.label, file: x.file, url: asset(`signs/${x.file}`) }));
-  }));
+  }).catch((e) => { videos = null; throw e; }));
 }
 
 let refs: Promise<ReferenceSign[]> | null = null;
 export function referenceSigns(): Promise<ReferenceSign[]> {
-  return (refs ??= fetch(asset('signs/reference_templates.bin')).then((r) => r.arrayBuffer()).then(decodeReferenceTemplates));
+  return (refs ??= fetch(asset('signs/reference_templates.bin')).then((r) => r.arrayBuffer()).then(decodeReferenceTemplates).catch((e) => { refs = null; throw e; }));
 }
 
 /** Words in a caption that have a sign clip (longest phrases first). */

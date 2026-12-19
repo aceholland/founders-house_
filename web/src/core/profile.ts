@@ -90,9 +90,9 @@ export function defaultsForNeeds(needs: Need[]): Partial<Profile> {
   const m = needs.includes('mobility');
   if (v && h) return { needs, speech: false, vibration: true, captions: true, largeText: true, brailleVibration: true, spatialTones: false, voiceControl: false, shakeSos: true };
   if (v) return { needs, speech: true, vibration: true, captions: true, largeText: true, spatialTones: true, brailleVibration: false, voiceControl: true, shakeSos: true };
-  if (h) return { needs, speech: false, vibration: true, captions: true, largeText: true, brailleVibration: false, spatialTones: false, voiceControl: false };
-  if (m) return { needs, speech: true, vibration: true, captions: true, aid: 'manual', widthCm: 85, voiceControl: true };
-  return { needs };
+  if (h) return { needs, speech: false, vibration: true, captions: true, largeText: true, brailleVibration: false, spatialTones: false, voiceControl: false, shakeSos: false };
+  if (m) return { needs, speech: true, vibration: true, captions: true, largeText: false, brailleVibration: false, spatialTones: false, voiceControl: true, shakeSos: false };
+  return { needs, speech: true, captions: true, vibration: true, largeText: false, brailleVibration: false, voiceControl: false, spatialTones: false, shakeSos: false };
 }
 
 const KEY = 'guide.profile.v1';

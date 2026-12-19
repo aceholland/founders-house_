@@ -51,13 +51,12 @@ export function Settings() {
         <p className="muted small">Changing this applies suggested output settings. You can still adjust each one below.</p>
       </Card>
 
-      <Card>
-        <h2 className="card-title">How Guide reaches you</h2>
+      <More title="How Guide reaches you">
         <Toggle label="Speech" hint="Spoken warnings and answers" checked={p.speech} onChange={(v) => updateProfile({ speech: v })} />
         <Toggle label="Vibration" hint={canVibrate() ? 'A distinct pattern for each alert' : 'Not supported by this browser or device'} checked={p.vibration} onChange={(v) => { updateProfile({ vibration: v }); if (v) vibrate([...HAPTICS.near]); }} />
         <Toggle label="Captions" hint="Every alert also shown as text" checked={p.captions} onChange={(v) => updateProfile({ captions: v })} />
         <Toggle label="Large text" checked={p.largeText} onChange={(v) => updateProfile({ largeText: v })} />
-        <Toggle label="Voice control" hint="Guide listens all the time; every screen works by speaking. Say “help” to hear commands." checked={p.voiceControl} onChange={(v) => updateProfile({ voiceControl: v })} />
+        <Toggle label="Voice control" hint="Listen for commands while Guide is open. Say “help” for options or “stop” to switch off." checked={p.voiceControl} onChange={(v) => updateProfile({ voiceControl: v })} />
         <Toggle label="Shake for help" hint="Shake the phone firmly three times to open Help (SOS)" checked={p.shakeSos} onChange={(v) => updateProfile({ shakeSos: v })} />
         <More title="More output options">
           <Toggle label="Directional tones" hint="Beeps come from the hazard's side (use headphones)" checked={p.spatialTones} onChange={(v) => updateProfile({ spatialTones: v })} />
@@ -73,10 +72,9 @@ export function Settings() {
             <Segmented label="Theme" value={p.theme} onChange={(v) => updateProfile({ theme: v })} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />
           </div>
         </More>
-      </Card>
+      </More>
 
-      <Card>
-        <h2 className="card-title">Walking and mobility aid</h2>
+      <More title="Walking and mobility aid">
         <div className="field">
           <label htmlFor="aid">Mobility aid</label>
           <select id="aid" value={p.aid} onChange={(e) => { const a = AIDS.find((x) => x.id === e.target.value)!; updateProfile({ aid: a.id, widthCm: Math.max(p.widthCm, a.minWidthCm) }); }}>
@@ -89,10 +87,9 @@ export function Settings() {
           <Slider label="Phone height when walking" value={p.cameraHeightCm} min={60} max={170} step={5} format={(v) => `${v} cm`} onChange={(v) => updateProfile({ cameraHeightCm: v })} />
           <Slider label="Distance calibration" value={p.focalScale} min={0.6} max={1.6} step={0.01} format={(v) => `${v.toFixed(2)}×`} onChange={(v) => updateProfile({ focalScale: v })} />
         </More>
-      </Card>
+      </More>
 
-      <Card>
-        <h2 className="card-title">Hands-free gestures</h2>
+      <More title="Hands-free gestures">
         <Slider label="Gesture size needed" value={p.gestureSize} min={0.15} max={0.85} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => updateProfile({ gestureSize: v })} />
         <Slider label="Hold time" value={p.holdMs} min={150} max={1500} step={50} format={(v) => `${v} ms`} onChange={(v) => updateProfile({ holdMs: v })} />
         <Slider label="Dwell to select" value={p.dwellMs} min={500} max={3000} step={100} format={(v) => `${(v / 1000).toFixed(1)} s`} onChange={(v) => updateProfile({ dwellMs: v })} />
@@ -106,31 +103,29 @@ export function Settings() {
             </div>
           ))}
         </More>
-      </Card>
+      </More>
 
-      <Card>
-        <h2 className="card-title">People</h2>
+      <More title="Names and contacts" open={params.get('section') === 'contact'}>
         <Field label="Your name (alert when someone says it)" value={p.wakeName} onChange={(v) => updateProfile({ wakeName: v })} placeholder="e.g. Asha" />
         <More title="Trusted contact" open={params.get('section') === 'contact'}>
           <Field label="Contact name" value={p.contactName} onChange={(v) => updateProfile({ contactName: v })} />
           <Field label="Contact phone" value={p.contactPhone} onChange={(v) => updateProfile({ contactPhone: v })} type="tel" inputMode="tel" placeholder="+91…" />
         </More>
-      </Card>
+      </More>
 
       <OfflineCard />
 
-      <Card>
-        <h2 className="card-title">Privacy and data</h2>
-        <p className="muted small">Camera and microphone are used only while a tool is open. Nothing is uploaded. Saved items stay in this browser.</p>
+      <More title="Privacy and data">
+        <p className="muted small">Camera and audio are processed on this device. Voice control uses the microphone while Guide is open. Tap Stop to switch it off.</p>
         <div className="button-row">
           <Button kind="ghost" icon="trash" onClick={() => { if (confirm('Delete all saved memories?')) forgetAll(); }}>Memories</Button>
           <Button kind="ghost" icon="trash" onClick={() => { if (confirm('Delete all hazard reports on this device?')) clearPins(); }}>Hazard reports</Button>
           <Button kind="ghost" icon="trash" onClick={() => { if (confirm('Delete taught signs and custom sounds?')) { localStorage.removeItem('guide.signs.v1'); localStorage.removeItem('guide.sounds.v1'); } }}>Signs & sounds</Button>
         </div>
         <Button kind="danger" onClick={() => { if (confirm('Reset your profile and start setup again?')) resetProfile(); }}>Reset profile</Button>
-      </Card>
+      </More>
 
-      <Note>Not yet tested with users. Before relying on Guide, test with a blind user, a deaf signer and a wheelchair user. Open-source models and data: see <a href="licenses/THIRD_PARTY.md" target="_blank" rel="noreferrer">licences</a>. Map data © OpenStreetMap contributors.</Note>
+      <Note>Use Guide alongside your usual aids. See the <a href="licenses/THIRD_PARTY.md" target="_blank" rel="noreferrer">licences</a>. Map data © OpenStreetMap contributors.</Note>
     </Screen>
   );
 }

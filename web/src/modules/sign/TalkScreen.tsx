@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { announce, onStopAll } from '../../core/feedback';
-import { useCamera } from '../../core/camera';
+import { useCamera, useFrameLoop } from '../../core/camera';
 import { vibrate } from '../../core/haptics';
 import { handLandmarker, poseLandmarker, videoTs } from '../../core/models';
 import { useProfile } from '../../core/profile';
@@ -55,6 +55,8 @@ function Captions() {
   const [lines, setLines] = useState<string[]>([]);
   const [interim, setInterim] = useState('');
   const [on, setOn] = useState(false);
+  const [listeningStatus, setListeningStatus] = useState('');
+  const session = useRef(0);
   const [error, setError] = useState('');
   const [reply, setReply] = useState('');
   const [lib, setLib] = useState<SignVideo[]>([]);
@@ -65,17 +67,38 @@ function Captions() {
   const rec = useRef<Listener | null>(null);
 
   useEffect(() => { signVideos().then(setLib).catch(() => undefined); referenceSigns().then(setRefs).catch(() => undefined); }, []);
-  useEffect(() => onStopAll(() => { rec.current?.stop(); setOn(false); }), []);
-  useEffect(() => () => rec.current?.stop(), []);
+  const stopCaptions = () => {
+    session.current++;
+    rec.current?.stop();
+    rec.current = null;
+    setListeningStatus('');
+    setInterim('');
+    setOn(false);
+  };
+  useEffect(() => {
+    const remove = onStopAll(stopCaptions);
+    return () => { remove(); stopCaptions(); };
+  }, []);
 
   const toggle = () => {
-    if (on) { rec.current?.stop(); setOn(false); return; }
+    if (on) { stopCaptions(); return; }
+    const current = ++session.current;
+    setListeningStatus('Starting captions…');
     setError('');
     setOn(true);
     rec.current = listen({
       continuous: true, lang,
-      onText: (t, final) => { if (final) { setLines((l) => [...l, t].slice(-30)); setInterim(''); } else setInterim(t); },
-      onError: (m) => { setError(m); setOn(false); }
+      onStatus: (status) => { if (session.current === current) setListeningStatus(status); },
+      onEnd: () => { if (session.current === current) { setOn(false); setInterim(''); setListeningStatus(''); } },
+      onText: (t, final) => {
+        if (session.current !== current) return;
+        if (final) { setLines((l) => [...l, t].slice(-30)); setInterim(''); }
+        else setInterim(t);
+      },
+      onError: (m) => {
+        if (session.current !== current) return;
+        setError(m); setOn(false); setInterim(''); setListeningStatus('');
+      }
     });
   };
 
@@ -98,7 +121,7 @@ function Captions() {
       <Card className="caption-card">
         <div className="captions" aria-live="polite">
           {lines.slice(-4).map((l, i) => <p key={i} className="cap-old">{l}</p>)}
-          <p className="cap-now">{interim || (lines.length ? '' : on ? 'Listening… ask the other person to speak.' : 'Captions are off.')}</p>
+          <p className="cap-now">{interim || (lines.length ? '' : on ? 'Ask the other person to speak.' : 'Captions are off.')}</p>
         </div>
         {signs.length > 0 && (
           <div className="chips">
@@ -108,11 +131,15 @@ function Captions() {
         {clip && <video className="sign-clip" src={clip.url} autoPlay muted playsInline onEnded={() => setClip(null)} aria-label={`Sign for ${clip.label}`} />}
         {avatarOn && avatarItems.length > 0 && <SignAvatar items={avatarItems} height={220} />}
       </Card>
-      {error && <Note kind="warn">{error}</Note>}
-      {!canListen() && <Note kind="warn">This browser has no speech recognition. Use Chrome on Android, or Android's Live Transcribe app.</Note>}
+      {on && listeningStatus && <p role="status" className="muted small center">{listeningStatus}</p>}
+      {error && <div role="alert"><Note kind="warn">{error}</Note></div>}
+      {!canListen(lang) && <Note kind="warn">Offline captions for this language are unavailable here. Try English or type a reply.</Note>}
       <div className="button-row">
-        <Button kind={on ? 'danger' : 'primary'} big icon={on ? 'stop' : 'mic'} onClick={toggle} disabled={!canListen()}>{on ? 'Stop captions' : 'Start captions'}</Button>
-        <Segmented label="Spoken language" value={lang} onChange={setLang} options={[{ value: 'en-IN', label: 'English' }, { value: 'hi-IN', label: 'हिन्दी' }]} />
+        <Button kind={on ? 'danger' : 'primary'} big icon={on ? 'stop' : 'mic'} onClick={toggle} disabled={!on && !canListen(lang)}>{on ? 'Stop captions' : 'Start captions'}</Button>
+        <Segmented label="Spoken language" value={lang} onChange={(next) => {
+          if (lang === next) return;
+          stopCaptions(); setLang(next); setError('');
+        }} options={[{ value: 'en-IN', label: 'English' }, { value: 'hi-IN', label: 'हिन्दी' }]} />
       </div>
       <Card>
         <h2 className="card-title">Reply</h2>
@@ -125,7 +152,7 @@ function Captions() {
           <input type="checkbox" role="switch" checked={avatarOn} onChange={(e) => setAvatarOn(e.target.checked)} />
           <span className="switch" aria-hidden />
         </label>
-        {lines.length > 0 && <Button kind="ghost" onClick={() => setLines([])}>Clear conversation</Button>}
+        {lines.length > 0 && <Button kind="ghost" onClick={() => { setInterim(''); setLines([]); setClip(null); }}>Clear conversation</Button>}
       </Card>
     </>
   );
@@ -143,8 +170,15 @@ function TextToSign() {
   const [videoIndex, setVideoIndex] = useState(0);
   const [hearing, setHearing] = useState(false);
   const taught = useRef(loadTaught());
+  const [notice, setNotice] = useState('');
+  const reader = useRef<Listener | null>(null);
+  useEffect(() => {
+    const stop = () => { reader.current?.stop(); setHearing(false); };
+    const remove = onStopAll(stop);
+    return () => { remove(); reader.current?.stop(); };
+  }, []);
 
-  useEffect(() => { referenceSigns().then(setRefs).catch(() => undefined); signVideos().then(setLib).catch(() => undefined); }, []);
+  useEffect(() => { referenceSigns().then(setRefs).catch(() => setNotice('Sign references unavailable. Check the offline files in Settings.')); signVideos().then(setLib).catch(() => setNotice('Signer videos unavailable. Check the offline files in Settings.')); }, []);
 
   const vocabulary = [...taught.current.map((t) => t.label), ...refs.map((r) => r.label)];
   const show = (t: string) => {
@@ -154,14 +188,16 @@ function TextToSign() {
     setVideoIndex(0);
     const covered = new Set(labels.join(' ').toLowerCase().split(' '));
     setMissing(t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter((w) => w && !covered.has(w)));
-    if (!its.length) announce('None of those words are in the sign vocabulary yet.');
+    const message = its.length ? '' : 'No matching signs. Choose a word from Vocabulary below.';
+    setNotice(message);
+    if (message) announce(message);
   };
   useVoiceActions('', [{ say: ['sign', 'show', 'translate'], run: (rest) => { if (rest) { setText(rest); show(rest); } } }]);
 
   const mic = () => {
-    if (hearing) return;
+    if (hearing) { reader.current?.stop(); setHearing(false); return; }
     setHearing(true);
-    const r = listen({ onText: (t, final) => { setText(t); if (final) { r?.stop(); show(t); } }, onEnd: () => setHearing(false), onError: () => setHearing(false) });
+    reader.current = listen({ onText: (t, final) => { setText(t); if (final) { reader.current?.stop(); show(t); setHearing(false); } }, onEnd: () => setHearing(false), onError: (m) => { setNotice(m); setHearing(false); } });
   };
   const videos = items.map((i) => lib.find((v) => v.label.toLowerCase() === i.label.toLowerCase())).filter(Boolean) as SignVideo[];
 
@@ -172,6 +208,9 @@ function TextToSign() {
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type or say: hello doctor thank you" aria-label="Text to sign" />
           {canListen() && <button type="button" className={`mic ${hearing ? 'on' : ''}`} onClick={mic} aria-label="Speak"><Icon name="mic" size={24} /></button>}
         </form>
+        <Button kind="primary" onClick={() => show(text)} disabled={!text.trim()}>Show signs</Button>
+        {notice && <p role="status">{notice}</p>}
+        {style === 'video' && items.length > 0 && !videos.length && <p role="status">This phrase has no video. Use the avatar to see your saved example.</p>}
         <Segmented label="Show as" value={style} onChange={setStyle} options={[{ value: 'avatar', label: '3D avatar' }, { value: 'video', label: 'Signer video' }]} />
         {items.length > 0 && style === 'avatar' && <SignAvatar items={items} height={320} />}
         {items.length > 0 && style === 'video' && videos[videoIndex] && (
@@ -243,30 +282,21 @@ function SignRecognizer() {
   const [tracking, setTracking] = useState({ hands: 0, body: false });
   const overlay = useRef<HTMLCanvasElement>(null);
   const capturing = useRef<TimedFrame[] | null>(null);
-  const loopOn = useRef(false);
+  const cancelRecording = useRef<(() => void) | null>(null);
 
   useEffect(() => { referenceSigns().then(setRefs).catch((e) => setMsg(`Reference signs could not load: ${e.message}`)); }, []);
 
-  const startCamera = async () => {
-    if (await cam.start('user')) {
-      setMsg('Loading hand and body models…');
-      try { await Promise.all([handLandmarker(), poseLandmarker()]); setMsg(''); } catch (e: any) { setMsg(`Models could not load: ${e.message}`); }
-    }
+  const startCamera = () => {
+    setResult(null);
+    setTracking({ hands: 0, body: false });
+    void cam.start('user', async () => {
+      // Each MediaPipe task initializes a WASM runtime. Avoid overlapping loaders.
+      await handLandmarker();
+      await poseLandmarker();
+    });
   };
 
-  // Landmark loop: runs while the camera is on; records frames during a capture.
-  useEffect(() => {
-    if (!cam.running) return;
-    loopOn.current = true;
-    let raf = 0;
-    let last = 0;
-    const tick = async () => {
-      if (!loopOn.current) return;
-      raf = requestAnimationFrame(tick);
-      const v = cam.videoRef.current;
-      const now = performance.now();
-      if (!v || v.readyState < 2 || now - last < 66) return;
-      last = now;
+  useFrameLoop(cam, 15, async (v, now) => {
       const [hl, pl] = await Promise.all([handLandmarker(), poseLandmarker()]);
       const ts = videoTs();
       const hands = hl.detectForVideo(v, ts);
@@ -277,12 +307,26 @@ function SignRecognizer() {
       setTracking({ hands: hs.length, body: pts.length >= 25 && pts[11].visibility > 0.55 && pts[12].visibility > 0.55 });
       if (capturing.current) capturing.current.push({ t: now, frame: normalizeFrame(pts, hs) });
       drawSkeleton(overlay.current, v, pose.landmarks?.[0] ?? [], hands.landmarks ?? []);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => { loopOn.current = false; cancelAnimationFrame(raf); };
-  }, [cam.running]); // eslint-disable-line
+  });
 
-  const record = (): Promise<Clip | null> => new Promise((resolve) => {
+  useEffect(() => {
+    if (!cam.running) { setPhase('idle'); return; }
+    return () => {
+      cancelRecording.current?.();
+      const c = overlay.current;
+      if (c) c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+    };
+  }, [cam.running]);
+
+  const record = (): Promise<Clip | null | undefined> => new Promise((resolve) => {
+    cancelRecording.current?.();
+    let timer: ReturnType<typeof setTimeout>;
+    cancelRecording.current = () => {
+      clearInterval(iv);
+      clearTimeout(timer);
+      capturing.current = null;
+      resolve(undefined);
+    };
     setPhase('count'); setResult(null); setCandidates([]);
     let n = 3;
     setCount(n);
@@ -294,17 +338,21 @@ function SignRecognizer() {
       tone(0, { freq: 990, ms: 140 }); vibrate([80]);
       setPhase('capture');
       capturing.current = [];
-      setTimeout(() => {
+      timer = setTimeout(() => {
         const frames = capturing.current ?? [];
         capturing.current = null;
         setPhase('thinking');
-        setTimeout(() => resolve(makeClip(frames)), 20);
+        timer = setTimeout(() => {
+          cancelRecording.current = null;
+          resolve(makeClip(frames));
+        }, 20);
       }, CAPTURE_MS);
     }, 800);
   });
 
   const recognise = async () => {
     const clip = await record();
+    if (clip === undefined || !cam.videoRef.current?.srcObject) return;
     setPhase('idle');
     if (!clip) { setResult({ text: 'I could not see your hands and shoulders clearly.', ok: false, detail: 'Sit back so your upper body fits in the picture, with good light, and sign once.' }); return; }
     const m = matchVocabulary(clip, taught, refs);
@@ -320,6 +368,7 @@ function SignRecognizer() {
   const recordExample = async () => {
     if (!teachLabel.trim()) { setMsg('Type the phrase first.'); return; }
     const clip = await record();
+    if (clip === undefined || !cam.videoRef.current?.srcObject) return;
     setPhase('idle');
     if (!clip) { setMsg('That recording was incomplete. Keep hands and shoulders in view and try again.'); return; }
     if (!compatibleExample(teachClips, clip)) { setMsg('That example looked different from the earlier ones. Sign it the same way again.'); return; }
@@ -331,9 +380,11 @@ function SignRecognizer() {
   const saveTaughtSign = () => {
     const key = labelKey(teachLabel);
     const next = [...taught.filter((s) => labelKey(s.label) !== key), { id: Math.random().toString(36).slice(2, 9), label: teachLabel.trim(), examples: teachClips }];
-    setTaught(next); saveTaught(next);
+    if (next.length > 50) { setMsg('You have 50 phrases. Delete one before adding another.'); return; }
+    try { saveTaught(next); } catch { setMsg('The phrase could not be saved. Check available storage.'); return; }
+    setTaught(next);
     announce(`Saved the sign for ${teachLabel.trim()}.`);
-    setTeachLabel(''); setTeachClips([]); setMsg('');
+    setTeachLabel(''); setTeachClips([]); setMsg('Phrase saved.');
   };
 
   return (
@@ -342,16 +393,18 @@ function SignRecognizer() {
         <div className="camera">
           <video ref={cam.videoRef} playsInline muted aria-hidden className="mirror" />
           <canvas ref={overlay} className="mirror" aria-hidden />
-          {!cam.running && <div className="camera-idle"><p>Prop the phone up facing you, about an arm's length away, so your head, shoulders and hands are in view.</p></div>}
+          {!cam.running && <div className="camera-idle"><p role="status">{cam.pending || 'Keep your shoulders and hands in view.'}</p></div>}
           {phase === 'count' && <div className="countdown">{count}</div>}
           {phase === 'capture' && <div className="countdown rec">Sign now</div>}
           {cam.running && <div className="camera-status"><Pill kind={tracking.body ? 'ok' : 'warn'}>{tracking.body ? 'Shoulders seen' : 'Move back'}</Pill><Pill kind={tracking.hands ? 'ok' : 'warn'}>{tracking.hands} hand{tracking.hands === 1 ? '' : 's'}</Pill></div>}
         </div>
       </Card>
-      {(cam.error || msg) && <Note kind={cam.error ? 'warn' : 'info'}>{cam.error || msg}</Note>}
-      {!cam.running
-        ? <Button kind="primary" big icon="camera" onClick={startCamera}>Open camera</Button>
-        : <Button kind="primary" big icon="hand" onClick={recognise} disabled={phase !== 'idle' || !refs.length}>{phase === 'idle' ? 'Recognise a sign' : 'Watching…'}</Button>}
+      {(cam.error || msg) && <div role="status"><Note kind={cam.error ? 'warn' : 'info'}>{cam.error || msg}</Note></div>}
+      <div className="button-row">
+        {!cam.running && !cam.pending && <Button kind="primary" big icon="camera" onClick={startCamera}>Open camera</Button>}
+        {cam.running && <Button kind="primary" big icon="hand" onClick={recognise} disabled={phase !== 'idle' || !(refs.length || taught.length)}>{phase === 'idle' ? 'Recognise a sign' : 'Watching…'}</Button>}
+        {(cam.running || cam.pending) && <Button kind="danger" big icon="stop" onClick={cam.stop}>{cam.running ? 'Stop camera' : 'Cancel'}</Button>}
+      </div>
 
       {result && (
         <Card>
@@ -370,7 +423,7 @@ function SignRecognizer() {
         <Field label="Phrase" value={teachLabel} onChange={(v) => { setTeachLabel(v); setTeachClips([]); }} placeholder="I need my medicine" />
         <div className="button-row">
           <Button icon="hand" onClick={recordExample} disabled={!cam.running || phase !== 'idle' || teachClips.length >= 3}>Record example {Math.min(3, teachClips.length + 1)}</Button>
-          <Button kind="primary" onClick={saveTaughtSign} disabled={teachClips.length < 2}>Save phrase</Button>
+          <Button kind="primary" onClick={saveTaughtSign} disabled={teachClips.length < 2 || phase !== 'idle' || !teachLabel.trim()}>Save phrase</Button>
         </div>
         {taught.length > 0 && (
           <ul className="list">
@@ -382,7 +435,7 @@ function SignRecognizer() {
         )}
       </More>
 
-      <Note>Recognises isolated signs only, not sentences: {refs.length ? `${refs.length} reference signs from the INCLUDE dataset` : 'loading reference signs'} plus your own phrases. Accuracy has not been measured with independent signers yet. For important conversations, use a human ISL interpreter.</Note>
+      <Note>Recognises isolated signs. Includes {refs.length ? `${refs.length} reference signs from the INCLUDE dataset` : 'loading reference signs'} plus your own phrases. Accuracy has not been measured with independent signers yet. For important conversations, use a human ISL interpreter.</Note>
     </>
   );
 }

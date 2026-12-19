@@ -48,7 +48,7 @@ export function runCommand(text: string): string {
     case 'settings': navigate('/settings'); return 'Opening settings.';
     case 'open': {
       const tool = toolById(cmd.tool)!;
-      const q = cmd.query ? `?q=${encodeURIComponent(cmd.query)}` : tool.id === 'guide' ? '?auto=1' : '';
+      const q = cmd.query ? `?q=${encodeURIComponent(cmd.query)}` : (['guide', 'sound'].includes(tool.id) || (tool.id === 'control' && /^(start|enable|turn on) /.test(norm(text)))) ? '?auto=1' : '';
       navigate(`/${tool.id}${q}`);
       return `Opening ${tool.title}.`;
     }
@@ -62,6 +62,7 @@ const GLOBAL_HELP = 'Anywhere you can say: open guide, describe, read, sound ale
 export function handleUtterance(text: string): string {
   const t = norm(text);
   if (!t) return '';
+  if (/^(?:do not|don't|never|no)\s/.test(t)) return 'Sorry, please say the action you want.';
   if (/^(help|what can i say|commands|मदद चाहिए|क्या बोलूं)$/.test(t)) {
     const screen = top();
     const local = screen.actions.map((a) => a.say[0]).slice(0, 8).join(', ');
@@ -69,7 +70,8 @@ export function handleUtterance(text: string): string {
     announce(msg);
     return msg;
   }
-  if (/^(go back|back|पीछे|वापस)$/.test(t)) { history.back(); return 'Back.'; }
+  if (/^(go back|back|पीछे|वापस)$/.test(t)) { navigate('/'); return 'Back.'; }
+  if (/^(stop|stop everything|stop listening|रुको|बंद करो)$/.test(t)) { stopAll(); return 'Stopped everything.'; }
   let hit: ReturnType<typeof matchAction> = null;
   for (let i = stack.length - 1; i >= 0 && !hit; i--) hit = matchAction(t, stack[i].actions);
   if (hit) { hit.action.run(hit.rest); return ''; }
@@ -107,7 +109,7 @@ let quietUntil = 0;
 let paused = false;
 
 export function startVoiceControl() {
-  if (state.on) return;
+  if (state.on || document.hidden) return;
   set({ on: true, error: '' });
   setBackgroundListener({
     pause: () => { if (state.on && rec) { paused = true; rec.stop(); rec = null; } },
@@ -117,8 +119,13 @@ export function startVoiceControl() {
 }
 
 function begin() {
+  set({ heard: 'Preparing offline speech…' });
   rec = listen({
     background: true,
+    onStatus: (heard) => {
+      set({ heard });
+      if (heard === 'Listening' && getProfile().speech) void speak('Listening. Say help for commands.', { interrupt: true });
+    },
     continuous: true,
     onText: (text, final) => {
       if (isSpeaking() || Date.now() < quietUntil) return; // never react to our own speech
@@ -132,5 +139,7 @@ function begin() {
 
 export function stopVoiceControl() { paused = false; setBackgroundListener(null); rec?.stop(); rec = null; set({ on: false, heard: '' }); }
 
-// The safety STOP silences everything except voice control itself, so "stop" can be followed by new commands.
-onStopAll(() => { quietUntil = Date.now() + 800; });
+onStopAll(stopVoiceControl);
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopVoiceControl();
+});

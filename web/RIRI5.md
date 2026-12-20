@@ -1,0 +1,63 @@
+# Riri 5.2 for Android
+
+The Live flavor builds Riri 5.2. Version code 52 uses application ID `org.guideagent.web.riri52`. It installs alongside Riri 5 and 5.1 with separate app data, permissions, optional model import and local memories. The Contest build stays separate.
+
+## Follow the supplied walkthrough
+
+Choose **Feature walkthrough** on Home or in Help. The 86 steps are organised into 12 chapters. Search by a phrase or video timestamp such as 01:18. Play narration uses the supplied recording. The microphone must be off for playback. The caption and instructions remain available without audio.
+
+For an exercise with a practice image, press **Try sample** and then start the tool. These inputs are drawn locally and evaluated by the same recognition functions used for a camera. The microphone still requires permission if you choose voice input. The sample camera, personal item templates, memories and calibration are isolated from ordinary camera work. Leave practice before using the real camera. **Use my own input** opens the tool for your own material.
+
+Other steps open ordinary tools, including settings and saved notes. Changes you choose to save there can persist. The school map is labelled practice and cannot be used for live navigation. The sample QR review accepts a local practice code and has no bank handoff. Stop all ends the session.
+
+## Trying the update
+
+1. From Home, open Ask and enter “read text”. A single camera session opens, waits for a steady page and reads it. Use “quiet walking” for alerts only. Say “stop camera” to end camera guidance or press Stop all to end the whole task.
+2. In Device check, select Test alert logic. The nine replays cover distant people, turns, a closing person, immediate danger, tilt, range jitter, disappearance and return, and missed detections without heading data. The replay uses synthetic frames. Real camera recognition and mobility safety need independent testing.
+3. Scan & pay offers Practice checkout for a zero-money demonstration. For UPI, stop moving before selecting Scan UPI QR. This dedicated scanner runs without walking guidance. It releases the camera before showing a review. Check the unverified QR label, address and amount. Use “amount two hundred” if the price is empty. “Review payment” asks Android to open a trusted UPI app. Complete approval and check the result in that app. Riri does not request or store a PIN. For an order-specific or signed code use the payment app directly.
+4. To enable optional local reasoning, select Gemma setup on Home and Import Gemma file. This separate installation needs its own verified model copy. The planner can also suggest built-in routines without Gemma.
+
+## Walking alerts
+
+See and Walk share the same decision logic. The range calculation checks apparent size against the floor estimate. Turning, clipping, frozen frames and ambiguous matches affect whether the tracker may infer closing motion. A weak detection near the threshold needs another distinct frame. Very close detections and confirmed approaches bypass that check. The release margin and brief direction filter reduce repeated announcements while an obstacle remains present. Disappearance and re-entry can trigger a fresh alert. A stalled video session stops and reports the interruption. No silence or estimate should be interpreted as clearance.
+
+## Build on Windows
+
+Keep `web` and `app/src/main/assets` as siblings under the project root. Use JDK 21, a recent Node.js with npm, the Android SDK with platform 34 and build tools 35.0.0, and the included Gradle wrapper. Set JAVA_HOME and ANDROID_HOME to those local installations. Dependency installation and the first Gradle build require network access or warm caches.
+
+From `web`, run
+
+```powershell
+npm.cmd ci
+npm.cmd run assets
+npm.cmd test
+npm.cmd run apk:riri5
+```
+
+The debug-signed APK is under `android/app/build/outputs/apk/live/debug/app-live-debug.apk`. The project uses the same local web bundle in both flavors. The Android source sets determine whether Live plugins such as RiriReason and bank handoff are available. The npm task called `apk` still builds the contest flavor.
+
+After building, run the following with Python Playwright, Chrome and OpenCV installed. They simulate native calls, camera inputs and interruptions.
+
+```powershell
+python -B scripts/check-five-browser.py
+python -B scripts/check-tour52.py
+python -B scripts/check-directory52.py
+python -B scripts/check-phone52.py
+python -B scripts/check-access52.py
+python -B scripts/check-see-browser.py
+python -B scripts/check-interrupt51.py
+python -B scripts/check-pay51.py
+python -B scripts/check-payment-browser.py
+python -B scripts/check-qr51.py
+```
+
+See `tests/riri51-stop.test.ts`, `tests/riri51-motion.test.ts` and the alert replay in Device check for synthetic camera cases.
+
+## Processing and control
+
+- `src/modules/guide/walkVision.ts` combines estimates, turn detection, tracking, travel alignment and short-lived observations. `attention.ts` stabilizes ordinary cues while keeping urgent changes immediate. `src/core/feedback.ts` selects the event presented through the chosen outputs.
+- `src/modules/see/See.tsx` handles the live session, print, voice, personal items, optional sightings and checkout review. Foreground tools release resources on Stop. A voice command or a microphone-based road alert can own the input at a time.
+- `src/core/context5.ts` holds short-lived labels. `src/modules/companion` builds the local prompt, checks destinations against the catalogue and requires the user to start and advance the plan. The camera loop does not wait for text generation.
+- The Android files in `android/app/src/live/java/org/guideagent/web/RiriReason*` import one approved binary, verify size and SHA-256, and run LiteRT-LM 0.19.1 in a separate process. Gemma receives a text request and optional short labels. It never receives a payment credential or drives a sensor directly.
+- Import the [pinned E4B LiteRT-LM file](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/tree/f254b5ba6e36f7d89cc7892e268e9877bc20f0a0) separately in Plan with Riri. Keep the exact hash in both RiriReasonModel.java and session.ts. Changing a model revision requires new runtime and quality tests.
+- Before any release beyond evaluation, test with users in controlled settings. Verify accessibility with TalkBack, speech model availability, haptics, sensor accuracy, cold start, thermal behavior, memory pressure and ordinary cancellation. Use practice checkout for demonstrations.

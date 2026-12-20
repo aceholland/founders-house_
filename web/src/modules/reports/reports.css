@@ -1,0 +1,5 @@
+.report-repairs, .report-editor, .report-summary { min-width: 0; overflow-wrap: anywhere; }
+.report-summary h3 { background: #f9de76; color: #181718; padding: 16px; border-radius: 18px; }
+.report-summary ul, .report-repairs ul { margin: 0; padding-inline-start: 1.3em; }
+.report-summary li, .report-repairs li { margin-block: 6px; }
+.report-editor input, .report-editor select, .report-summary input, #repair-choice { min-width: 0; width: 100%; max-width: 100%; }

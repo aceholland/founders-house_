@@ -1,0 +1,91 @@
+apply plugin: 'com.android.application'
+
+android {
+    buildFeatures { aidl true }
+    namespace "org.guideagent.web"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "org.guideagent.web"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 3
+        versionName "3.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // The two apps have separate identities, permissions and native plugins.
+    flavorDimensions "audience"
+    productFlavors {
+        contest {
+            dimension "audience"
+            applicationIdSuffix ".contest"
+            versionNameSuffix "-contest"
+        }
+        live {
+            dimension "audience"
+            applicationIdSuffix ".riri52"
+            ndk { abiFilters "arm64-v8a", "x86_64" }
+            minSdkVersion 26
+            versionName "5.2"
+            versionCode 52
+            resValue "string", "live_label", "Riri 5.2"
+        }
+    }
+    sourceSets.live.assets.srcDir(layout.buildDirectory.dir('ririVoiceAssets'))
+    sourceSets.live.res.srcDir('src/contest/res')
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    liveImplementation "com.google.mediapipe:tasks-vision:0.10.29"
+    liveImplementation "com.google.mediapipe:tasks-text:0.10.29"
+    liveImplementation "com.google.ai.edge.litert:litert:1.4.2"
+    // Live builds need JDK 21. This release bundles its own inference engine,
+    // keeping the existing depth interpreter and its JNI runtime independent.
+    liveImplementation "com.google.ai.edge.litertlm:litertlm-android:0.19.1"
+    liveImplementation "com.alphacephei:vosk-android:0.3.75"
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+tasks.register('copyLiveVoice', Sync) {
+    from('../../../app/src/main/assets') {
+        include 'voice/vosk-model-small-en-us-0.15.zip', 'voice/vosk-model-spk-0.4.zip'
+        include 'guideline_depth.tflite', 'universal_sentence_encoder.tflite'
+    }
+    into(layout.buildDirectory.dir('ririVoiceAssets'))
+}
+tasks.matching { it.name == 'preLiveDebugBuild' || it.name == 'preLiveReleaseBuild' }.configureEach {
+    dependsOn 'copyLiveVoice'
+}
+
+// A stale cap sync must never silently repackage Guide's old web bundle.
+tasks.register("checkContestBundle", Exec) {
+    workingDir rootProject.file('..')
+    commandLine 'node', 'scripts/verify-contest.mjs', 'android/app/src/main/assets/public'
+}
+tasks.named('preBuild').configure { dependsOn 'checkContestBundle' }

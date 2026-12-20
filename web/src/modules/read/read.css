@@ -1,0 +1,31 @@
+.reader-controls, .reader-text, .reader-study {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.reader-controls select {
+  max-width: 100%;
+  min-height: 52px;
+  background: var(--surface, transparent);
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 16px;
+  font: inherit;
+  padding: 10px 14px;
+}
+.reader-controls .segmented { width: 100%; }
+.reader-controls .segmented button { flex: 1; min-width: 0; white-space: normal; }
+.reader-text .word { max-width: 100%; overflow-wrap: anywhere; }
+.reader-text .word.edited::after { content: " ✓"; font-size: .77em; }
+.reader-text .ocr-text { max-height: 48vh; overflow-y: auto; }
+.reader-study .reader-answer {
+  background: #f9dc72;
+  color: #1a1816;
+  border-radius: 18px;
+  padding: 16px;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.reader-answer p { color: inherit; }
+.reader-answer:focus-visible { outline: 3px solid currentColor; outline-offset: 5px; }

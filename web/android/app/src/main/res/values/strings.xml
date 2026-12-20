@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Riri</string>
+    <string name="title_activity_main">Riri</string>
+    <string name="package_name">org.guideagent.web.contest</string>
+    <string name="custom_url_scheme">org.guideagent.web.contest</string>
+</resources>

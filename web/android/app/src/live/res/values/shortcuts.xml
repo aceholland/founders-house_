@@ -1,0 +1,9 @@
+<resources>
+    <string name="widget_see">See</string>
+    <string name="widget_talk">Talk</string>
+    <string name="widget_ask">Ask</string>
+    <string name="riri_see">See with Riri</string>
+    <string name="riri_assistant">Phone assistant</string>
+    <string name="riri_talk">Talk</string>
+    <string name="riri_check">Device check</string>
+</resources>

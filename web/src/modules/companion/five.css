@@ -1,0 +1,41 @@
+.v5-modes,.v5-patterns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.v51-actions{display:flex;flex-wrap:wrap;gap:10px}
+.v51-actions button{display:flex;align-items:center;justify-content:center;gap:8px;flex:1 1 138px;min-height:56px;border:1px solid var(--ink);border-radius:18px;padding:9px 8px;background:var(--paper);color:var(--ink);font-size:1rem;font-weight:700}
+.v51-actions button:first-child{color:var(--dark-ink);background:var(--rose);border-color:transparent}
+.v51-actions svg{flex-shrink:0}
+.large .v51-actions button{flex-basis:190px}
+.contrast .v51-actions button{color:#000;background:#fff;border:2px solid #000}
+.v5-modes>button,.v5-patterns>button{border:0;text-align:left;display:flex;flex-direction:column;gap:5px;min-height:108px;padding:15px;border-radius:23px;color:var(--dark-ink);overflow-wrap:anywhere}
+.v5-modes button>span{display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:6px}
+.v5-modes strong{font-size:1.21rem;letter-spacing:-.03em;line-height:1.16}
+.v5-modes small,.v5-patterns small{font-size:.86rem;line-height:1.23}
+.v5-modes .honey{background:var(--butter)}
+.v5-modes .azure{background:var(--sky)}
+.v5-modes .leaf{background:var(--sage)}
+.v5-modes .blush{background:var(--rose)}
+.v5-patterns>button{background:var(--surface);color:var(--ink);border-radius:16px}
+.v5-beats{display:flex;width:90%;height:9px;margin-bottom:6px}
+.v5-beats i{display:block;background:currentColor;border-radius:9px}
+button.v5-planner{background:var(--ink);color:var(--paper);padding:15px}
+button.v5-planner small{color:inherit;opacity:.86}
+.v5-progress{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin:8px auto 0;padding:9px 12px;background:var(--surface-2);width:min(92%,520px);border-radius:20px}
+.v5-progress>div{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.v5-progress button{min-height:46px;min-width:46px;padding:7px 10px;border:0;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:5px;background:var(--ink);color:var(--paper);font-size:.93rem}
+.v5-progress button:last-child{background:var(--surface);color:var(--ink)}
+.v5-steps{margin:0;padding-inline-start:1.4rem;display:grid;gap:10px}
+.v5-steps li{padding-inline-start:4px}
+.v5-steps p{font-size:.94rem;color:var(--muted)}
+.goal-card textarea{resize:vertical;min-height:94px}
+.goal-card .button-row>*{min-width:0}
+.riri-home .live-entry:empty{display:none}
+.riri-home .v5-planner{min-height:66px;padding:10px 13px}
+.riri-home .v5-modes>button{padding-block:12px}
+@media(min-width:360px) and (max-height:900px){
+  :root:not(.large) .riri-home.screen{gap:11px;padding-top:calc(12px + env(safe-area-inset-top))}
+  :root:not(.large) .riri-home .see-entry{padding-block:13px}
+  :root:not(.large) .riri-home .v5-modes>button{min-height:100px;padding-block:10px;gap:4px}
+  :root:not(.large) .riri-home .v5-modes button>span{margin-bottom:3px}
+}
+.large .v5-modes>button{min-height:135px}
+@media(max-width:359px){.v5-modes>button,.v5-patterns>button{padding:12px}.large :is(.v5-modes,.v5-patterns){grid-template-columns:1fr}}
+@media(forced-colors:active){.v5-modes button,.v5-patterns button{border:2px solid ButtonText}}

@@ -5,3 +5,9 @@ app/src/main/assets/sign_reference/*.json -text
 app/src/main/assets/maps/*.osm -text
 app/src/main/assets/lesson/*.vtt -text
 app/src/main/assets/yamnet_label_list.txt -text
+web/models/* -text
+web/src/modules/tour/audio/*.m4a binary
+web/android/gradlew text eol=lf
+web/android/gradle/wrapper/*.jar binary
+web/android/app/src/**/*.zip binary
+web/android/app/src/**/*.pcm binary

@@ -1,0 +1,40 @@
+.visit.screen { display:flex; flex-direction:column; gap:12px; max-width:500px; margin:auto; padding:calc(18px + env(safe-area-inset-top)) 20px 26px; overflow-wrap:anywhere; color:var(--ink); line-height:1.4 }
+.visit :is(h1,h2,p,dl,dt,dd) { margin:0 }
+.visit h1 { font:400 2.5rem/1.05 var(--serif,Georgia,serif); letter-spacing:-.052em; margin-bottom:3px }
+.visit h2 { font:600 1.72rem/1.16 system-ui,sans-serif; letter-spacing:-.045em; margin:8px 0 }
+.visit :is(small,.visit-back) { font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; font-weight:750 }
+.visit :is(button,summary) { min-height:48px; color:inherit; background:transparent; border:0; cursor:pointer; font-family:inherit }
+.visit summary { padding-top:12px; font-weight:650 }
+.visit :is(.visit-back,.visit-card strong,.visit-warning) { display:flex; align-items:center; gap:11px; text-align:left }
+.visit .visit-back { padding:0; align-self:flex-start }
+.visit-back span { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; background:rgba(140,130,110,.14) }
+.visit .visit-card { background:rgba(255,255,255,.79); border-radius:24px; padding:19px; color:#1c191b }
+.visit .visit-card p { margin-top:6px; font-size:1rem }
+.visit .visit-card strong { font-size:1.14rem; line-height:1.23; font-weight:680 }
+.visit .visit-warning { align-items:flex-start }
+.visit svg { flex-shrink:0 }
+.visit .visit-map { width:100%; border-radius:23px; display:block }
+.visit :is(dl > div,.visit-toggle,.visit-action) { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; width:100%; min-height:54px; padding:10px 0; font-size:1rem }
+.visit dl > div { border-top:1px solid #1c191b25; min-height:47px }
+.visit dd { font-weight:680; text-align:right }
+.visit .visit-toggle { border-bottom:1px solid currentColor; font-weight:650 }
+.visit .visit-toggle i { display:flex; align-items:center; background:#ccc5bb; padding:4px; border-radius:28px; min-width:52px }
+.visit .visit-toggle i::after { content:''; width:22px; height:22px; border-radius:50%; background:white }
+.visit .visit-toggle[aria-checked=true] i { justify-content:flex-end; background:#1c191b; box-shadow:0 0 0 1px white }
+.visit .visit-action { padding:14px 19px; font-weight:660; border-radius:18px; min-height:58px; color:#1c191b }
+.visit .visit-primary { color:white; background:#1c191b }
+.visit .visit-light { background:#fffcf8; border:1px solid #ded9d0 }
+.visit .visit-yellow { background:var(--butter,#f9df75) }
+.visit .visit-blue { background:var(--sky,#b8dcfa) }
+.visit .visit-rose { background:var(--rose,#f8b8d7) }
+.visit .visit-danger { color:white; background:var(--wine,#481525); padding:25px }
+.visit .visit-danger h2 { font-size:3.4rem; letter-spacing:0 }
+.visit .visit-danger p { margin-top:20px }
+.visit button:disabled { opacity:.55; cursor:default }
+.visit textarea { resize:vertical; width:100%; font:inherit; background:#fff; color:#1c191b; padding:14px; border:1px solid #80786f; border-radius:16px }
+.visit .visit-choices { display:flex; flex-wrap:wrap; gap:8px }
+.visit .visit-choices button { border:1px solid #938b82; border-radius:16px; padding:9px 14px; font:inherit; text-align:left }
+.visit .visit-choices button[aria-pressed=true] { color:#1c191b; background:#f8b8d7; border:2px solid #1c191b }
+[data-theme=dark] .visit .visit-card:not(.visit-danger,.visit-yellow,.visit-blue) { background:#353137; color:white }
+[data-theme=dark] .visit .visit-primary { background:#fff; color:#1c191b }
+@media(max-width:359px) { .visit.screen { padding-inline:13px } .visit h1 { font-size:2.2rem } }

@@ -1,4 +1,12 @@
-# Guide Agent
+# Riri 5.2
+
+The [Riri 5.2 Android build and test instructions](web/RIRI5.md) are in `web/`. Keep the repository layout intact because Riri uses models and other assets from `app/src/main/assets/`.
+
+For a first run, open **Home → Feature walkthrough**, search for **01:18**, then choose **Try sample → Start camera**. This exercise uses a practice image of a clinic sign. The 86 steps include offline narration. Optional Gemma reasoning requires a separate model import.
+
+This is an evaluation build. Walking cues can miss obstacles. Use your usual mobility aid. Practice checkout moves no money. Real payment approval stays in the installed UPI app.
+
+## Original Guide Agent
 
 Guide Agent is a personalized Android AI assistant for people who are blind, deaf, deafblind or mobility-impaired. Its workflows can talk a user through hospital check-in or client registration, locate a control on a kiosk screen, and prepare a payment for review. A wheelchair user can report a rough path for another user's Guide. Other tools include sound alerts, hands-free phone control, reading, tactile output and signed learning materials. Guide complements a cane, guide dog, wheelchair or other mobility aid.
 

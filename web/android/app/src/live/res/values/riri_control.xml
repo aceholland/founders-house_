@@ -1,0 +1,4 @@
+<resources>
+    <string name="riri_control_description">Control Android with your head and a held smile. Start a camera session in Riri to show the controls. Riri checks the foreground app name to restrict taps to your home screen. It cannot read screen text through this service. Stop from the floating panel or notification.</string>
+    <string name="riri_control_channel">Hands-free camera</string>
+</resources>

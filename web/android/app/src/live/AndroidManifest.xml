@@ -1,0 +1,50 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
+        <package android:name="com.instagram.android"/>
+        <package android:name="com.google.android.youtube"/>
+        <package android:name="org.videolan.vlc"/>
+        <package android:name="com.ubercab"/>
+        <package android:name="com.grofers.customerapp"/>
+        <package android:name="com.flipkart.android"/>
+        <package android:name="in.swiggy.android"/>
+        <package android:name="com.application.zomato"/>
+        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="upi" android:host="pay"/></intent>
+    </queries>
+    <application android:label="@string/live_label" tools:replace="android:label">
+        <activity android:name=".MainActivity" android:label="@string/live_label" tools:replace="android:label">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+        </activity>
+        <service android:name=".TextModelService" android:exported="false" android:process=":textmodel"/>
+        <service android:name=".RiriReasonService" android:process=":reason" android:exported="false"/>
+        <service android:name=".RiriNotificationService" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:label="Riri updates" android:exported="false">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <receiver android:name=".RiriDigestReminder" android:exported="false"/>
+        <receiver android:name=".RiriWidget" android:exported="false" android:label="@string/live_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/riri_widget_info"/>
+        </receiver>
+        <service android:name=".RiriTile" android:label="@string/riri_see" android:icon="@drawable/qs_eye"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+        </service>
+        <service android:name=".RiriControlService" android:label="Riri hands-free controls" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/riri_control"/>
+        </service>
+        <service android:name=".HeadTrackingService" android:foregroundServiceType="camera" android:exported="false"/>
+        <service android:name=".ScreenNarrator" android:foregroundServiceType="mediaProjection" android:exported="false"/>
+        <service android:name=".PlaybackCaptionService" android:foregroundServiceType="mediaProjection" android:exported="false"/>
+        <activity android:name=".CaptionActivity" android:exported="false" android:supportsPictureInPicture="true" android:resizeableActivity="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" android:theme="@android:style/Theme.Material.NoActionBar"/>
+    </application>
+</manifest>

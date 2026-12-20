@@ -1,0 +1,13 @@
+Riri Live speech recognition
+
+Vosk small Hindi 0.22, Alpha Cephei, Apache License 2.0
+https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip
+Unmodified archive SHA-256 7c50a10866889f0ac21d912c20537a055a597ed09fc1d3e5bcd798f9f0017e48
+
+Vosk small US English 0.15 and speaker model 0.4, Alpha Cephei
+https://alphacephei.com/vosk/models
+
+The bundled Hindi and English diagnostic samples were synthesized locally with
+eSpeak NG in Hindi at 175 words per minute and US English at 160 words per minute.
+The PCM files contain generated speech only, with no user recordings.
+https://github.com/espeak-ng/espeak-ng

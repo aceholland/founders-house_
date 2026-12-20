@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+    android:background="@drawable/widget_base" android:gravity="center" android:padding="6dp">
+    <TextView android:id="@+id/riri_see" android:layout_height="match_parent" android:layout_width="0dp"
+        android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:textStyle="bold"
+        android:textColor="#171717" android:textSize="17sp" android:background="@drawable/widget_see"
+        android:text="@string/widget_see"/>
+    <TextView android:id="@+id/riri_talk" android:layout_height="match_parent" android:layout_width="0dp"
+        android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:textStyle="bold"
+        android:textColor="#171717" android:textSize="17sp" android:background="@drawable/widget_talk"
+        android:text="@string/widget_talk"/>
+    <TextView android:id="@+id/riri_ask" android:layout_height="match_parent" android:layout_width="0dp"
+        android:layout_weight="1" android:layout_margin="3dp" android:gravity="center" android:textStyle="bold"
+        android:textColor="#171717" android:textSize="17sp" android:background="@drawable/widget_ask"
+        android:text="@string/widget_ask"/>
+</LinearLayout>

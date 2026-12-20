@@ -113,7 +113,7 @@ export default function CheckIn() {
       </> : supportsBattery ? <>
         <p>Check once a minute for one hour, including during a walk. Get one cue at 20% or below when unplugged.</p>
         <Button onClick={startBattery}>Enable battery cue</Button>
-      </> : <p>Battery cues require Riri 5.2 on Android.</p>}
+      </> : <p>Battery cues require Riri 5.3 on Android.</p>}
     </Card>
     {history.length>0 && <Card>
       <h2>Recent activity</h2>

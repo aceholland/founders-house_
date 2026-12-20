@@ -1,6 +1,8 @@
-# Riri 5.2
+# Riri 5.3
 
-The [Riri 5.2 Android build and test instructions](web/RIRI5.md) are in `web/`. Keep the repository layout intact because Riri uses models and other assets from `app/src/main/assets/`.
+The [Android build and test instructions](web/RIRI5.md) are in `web/`. Keep the repository layout intact because Riri uses models and other assets from `app/src/main/assets/`.
+
+**New in 5.3** — [Describe my screen](web/RIRI5.md#describe-my-screen) offers descriptions during dialogue pauses in supported players. Local captions are available in Hindi or English. The [Deepgram relay](backend/TRANSCRIPTION.md) is optional.
 
 For a first run, open **Home → Feature walkthrough**, search for **01:18**, then choose **Try sample → Start camera**. This exercise uses a practice image of a clinic sign. The 86 steps include offline narration. Optional Gemma reasoning requires a separate model import.
 

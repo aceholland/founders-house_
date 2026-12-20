@@ -81,7 +81,7 @@ public final class RiriActionsPlugin extends Plugin {
         if (intent == null || intent.getAction() == null) return;
         String action = intent.getAction();
         for (String page : new String[]{"see","talk","assistant","check","updates","library","plans","notebook","checkin","reports","errands"}) {
-            if (action.equals("org.guideagent.web.riri52." + page)) {
+            if (action.equals("org.guideagent.web.riri53." + page)) {
                 JSObject event = new JSObject();
                 event.put("page", page);
                 notifyListeners("shortcut", event, true);

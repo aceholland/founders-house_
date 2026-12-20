@@ -134,7 +134,7 @@ export default function Assistant(){
     {say:['find a tool','find a tool for','match a tool'],acceptsRest:true,run:matchSpoken},
     {say:['try timer example'],run:()=>void run(timerExample)}
   ]);
-  if(!liveActions())return <Screen title="Phone assistant"><Note>Open Riri 5.2 on Android to use this tool.</Note></Screen>;
+  if(!liveActions())return <Screen title="Phone assistant"><Note>Open Riri 5.3 on Android to use this tool.</Note></Screen>;
   return <Screen title="Phone assistant" icon="mic" tone="movement" subtitle="Check your phone or prepare an action.">
     <Card>
       <form className="stack" onSubmit={e=>{e.preventDefault();void run(input);}}>
@@ -165,6 +165,6 @@ export default function Assistant(){
     <Note>Chain up to five steps with “then”. Use phone readings first and one action last. You can also ask to dial your trusted contact or draft a message. Voice control turns off before opening another app.</Note>
     <Button onClick={()=>navigate('/check')}>Device check</Button>
     <Button onClick={()=>navigate('/plans')}>Daily plans and activity</Button>
-    <Note>For quicker access, long-press the Riri 5.2 icon, add its home screen widget, or add See with Riri to Android Quick Settings.</Note>
+    <Note>For quicker access, long-press the Riri 5.3 icon, add its home screen widget, or add See with Riri to Android Quick Settings.</Note>
   </Screen>;
 }

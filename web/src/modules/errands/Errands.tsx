@@ -215,7 +215,7 @@ export default function Errands() {
       <h2 className="card-title" tabIndex={-1} ref={preview}>Check before opening</h2>
       <p id="errand-summary" style={{overflowWrap:'anywhere'}}>{review.summary}</p>
       <p>Changes need a new review. Only {provider.name} can confirm a {ride?'ride':'purchase'}.</p>
-      {!live ? <Note>Provider handoff requires Riri 5.2 on Android.</Note> :
+      {!live ? <Note>Provider handoff requires Riri 5.3 on Android.</Note> :
         !installed ? <Note>{provider.name} is unavailable on this phone.</Note> :
           <Button kind="primary" disabled={pending} onClick={request}>Confirm opening {provider.name}</Button>}
       <Button kind="ghost" onClick={cancel}>Cancel review</Button>

@@ -9,7 +9,7 @@ import android.widget.RemoteViews;
 
 public final class RiriWidget extends AppWidgetProvider {
     static Intent launch(Context context, String route) {
-        return new Intent(context, MainActivity.class).setAction("org.guideagent.web.riri52."+route)
+        return new Intent(context, MainActivity.class).setAction("org.guideagent.web.riri53."+route)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     }
     static PendingIntent shortcut(Context context, String route) {

@@ -159,7 +159,7 @@ export default function Plans(){
     {say:['write reply'],acceptsRest:true,run:v=>setBody(v.slice(0,300))},
     {say:['discard reply'],run:()=>{setBody('');setTopic('');setMessage('');stopSpeaking();}}
   ]);
-  if(!liveActions())return <Screen title="Daily plans"><Note>Use Riri 5.2 on Android.</Note></Screen>;
+  if(!liveActions())return <Screen title="Daily plans"><Note>Use Riri 5.3 on Android.</Note></Screen>;
   return <Screen title="Daily plans" icon="route" tone="movement" subtitle="Set up a routine, prepare an appointment or draft a reply.">
     {message&&<p role="status" className="see-reply">{message}</p>}
     <div ref={editor}><Card>
@@ -224,7 +224,7 @@ export default function Plans(){
         {receipts.length===0&&<p>No activity recorded.</p>}
         {receipts.filter(r=>!filter||r.outcome===filter).map((r,i)=><div key={i}>
           <p>{r.label} · {r.outcome} · {new Date(r.at).toLocaleString()}</p>
-          <Button kind="ghost" onClick={()=>setPreview('Riri 5.2. Category '+r.label+'. Stage '+r.outcome+'. Please check the behavior of this action.')}>Preview issue report</Button></div>)}
+          <Button kind="ghost" onClick={()=>setPreview('Riri 5.3. Category '+r.label+'. Stage '+r.outcome+'. Please check the behavior of this action.')}>Preview issue report</Button></div>)}
         {preview&&<p role="status">{preview} Nothing sent.</p>}
       </>}
     </Card>

@@ -153,7 +153,7 @@ function scopedCommand(raw: string, t: string, cmd: Command): string | undefined
   const amount = /^(?:amount|राशि|रकम)(?: |$)/u.test(t) && t!=='राशि बदलें';
   const see = (path === '/see'||path==='/sample-review') && (amount || /^(?:review payment|open payment app|cancel payment|cancel review|dismiss payment|read payment|repeat payment|change amount|edit amount|राशि बदलें|भुगतान रद्द करें|भुगतान देखें|quiet walking|quiet descriptions|stop saving scenes|stop camera|cancel scan)$/u.test(t) || cmd.kind==='checkout');
   const checkout = path==='/checkout' && /^(?:scan upi qr|upi payment|real payment|practice checkout|practice payment|start practice|scan upi|यूपीआई स्कैन करें|अभ्यास करें)$/u.test(t);
-  const narrate = path === '/narrate' && /^(?:open instagram|share my screen|stop sharing)$/.test(t);
+  const narrate = path === '/narrate' && /^(?:open (?:instagram|youtube|vlc)|share my screen|stop sharing|start sharing|describe (?:instagram|youtube|vlc)|इंस्टाग्राम खोलो|यूट्यूब खोलो|शेयर बंद करो)$/.test(t);
   if (!see && !narrate && !checkout) return;
   for (const layer of [...stack].reverse()) {
     if (layer.path !== path) continue;

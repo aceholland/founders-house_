@@ -216,7 +216,7 @@ export default function Companion(){
   const locked=busy||copying||danger;
   const setup=(<div ref={importCard}><Card>
       <h2>Gemma 4 E4B</h2>
-      {!available?<><Button disabled icon="download">Import Gemma file</Button><Note>Open Riri 5.2 on Android to choose your model file. Import is unavailable in this preview.</Note></>:<>
+      {!available?<><Button disabled icon="download">Import Gemma file</Button><Note>Open Riri 5.3 on Android to choose your model file. Import is unavailable in this preview.</Note></>:<>
         <p role="status">{model?.installed?'Verified model on this phone':model?'Model not imported':notice?'Unable to check model status':'Checking storage…'}</p>
         <p>Optional offline planning and study questions. This language model receives text and short labels. Camera alerts run separately.</p>
         {model&&<p className="small muted">{gb(model.freeBytes)} free storage · {gb(model.availableBytes)} available memory</p>}

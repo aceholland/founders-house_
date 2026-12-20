@@ -1,6 +1,26 @@
-# Riri 5.2 for Android
+# Riri 5.3 for Android
 
-The Live flavor builds Riri 5.2. Version code 52 uses application ID `org.guideagent.web.riri52`. It installs alongside Riri 5 and 5.1 with separate app data, permissions, optional model import and local memories. The Contest build stays separate.
+The Live flavor builds Riri 5.3. Version code 53 uses application ID `org.guideagent.web.riri53`. It installs alongside Riri 5, 5.1 and 5.2 with separate app data, permissions, optional model import and local memories. The Contest build stays separate.
+
+## Describe my screen
+
+1. Choose **Home → Describe my screen**, or say “describe reels” with voice control active. Choose English or Hindi in Settings and install a matching offline Android speech voice. No Gemma import is needed.
+2. Select **Describe Instagram**, **Describe YouTube** or **Describe VLC** on Android 10 or later. Grant notification and audio permissions, then select that same player in Android’s screen-sharing prompt. Open a public clip. Only eligible installed players appear. Stop other sharing sessions before starting.
+3. Riri waits for a break in speech. For example, a steady sequence showing a runner can produce “Someone is running” or “दौड़ रहा है।” Frequent dialogue causes shorter cues. Overlapping speech or loud music can delay, interrupt or suppress an automatic description.
+4. The expanded Riri notification shows the current scene and captions when available. **Describe now** asks for a fresh observation and can speak over dialogue. It cannot speak if speech is disabled or there is no stable observation. **Stop sharing**, Android’s stop control or **Stop all** ends the session. Sharing also ends on lock or after five minutes.
+
+**Visual only** can describe a silent clip or another shared display. It never taps playback audio. It can speak over dialogue. Avoid private apps, sign-in and payment screens. Android may return a blank picture or silence for protected content. See the [screen-sharing](https://developer.android.com/media/grow/media-projection) and [playback capture](https://developer.android.com/media/platform/av-capture) documentation.
+
+### What the phone uses
+
+- The [Android MediaPipe sample](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/android) is a reference for pose landmarks. Riri uses the packaged EfficientDet Lite0 object detector and Pose Landmarker Lite on a worker. A short sequence of landmark and box measurements estimates running, walking, a raised hand or sideways movement. A cropped figure, multiple people, camera motion and fast edits can defeat these heuristics. The model does not interpret a full plot or identify people.
+- The playback input is restricted to the chosen app UID and Android media usage. It can include all eligible playback from that player. Voice control switches off when starting. Screen description never switches to the room microphone. Two people talking in the video can both appear in captions.
+- The pause detector uses local audio energy and a short speech hold. Riri waits for eligible playback before automatic speech. It drops stale descriptions and attempts to stop when a new line starts. No live system can predict exactly when the next speaker will begin.
+- Offline captions use the bundled [Vosk Android recognizer](https://github.com/alphacep/vosk-api) in the selected language. Turn them off to save resources. Enabling [Deepgram live captions](../backend/TRANSCRIPTION.md) instead sends the chosen player's permitted audio to the configured relay and Deepgram. It requires a private relay code and a server-side provider key. Frames stay local. Captions never execute commands. Riri does not save the screen, audio or transcript.
+
+### Device checks before relying on this feature
+
+Try a permitted local video in VLC first. Compare a clear walking shot with a running shot and a stationary subject. Listen for late descriptions after edits. Verify interruption when someone speaks, a denied permission, a blocked source, the lock screen and Stop sharing. Repeat with an installed Hindi voice. Test Deepgram separately with a configured relay. The automated tests use synthetic motion, recorded speech samples and a simulated Android bridge.
 
 ## Follow the supplied walkthrough
 
@@ -42,6 +62,7 @@ After building, run the following with Python Playwright, Chrome and OpenCV inst
 python -B scripts/check-five-browser.py
 python -B scripts/check-tour52.py
 python -B scripts/check-directory52.py
+python -B scripts/check-reels53.py
 python -B scripts/check-phone52.py
 python -B scripts/check-access52.py
 python -B scripts/check-see-browser.py

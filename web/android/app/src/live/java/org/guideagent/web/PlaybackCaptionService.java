@@ -21,7 +21,7 @@ import org.vosk.Recognizer;
 public final class PlaybackCaptionService extends Service {
     private static final int RATE = 16000, NOTICE = 403;
     private static final String CHANNEL = "riri_permitted_playback";
-    private static final String STOP = "org.guideagent.web.riri52.STOP_CAPTIONS";
+    private static final String STOP = "org.guideagent.web.riri53.STOP_CAPTIONS";
     private static volatile boolean requested;
     private static String lastReason = "";
     private static PlaybackCaptionService running;

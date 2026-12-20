@@ -123,7 +123,7 @@ export function Home({ onAsk }: { onAsk: (listen: boolean) => void }) {
       </div>
     </section>
     <DailyTools/>
-    <p className="home-foot">{Capacitor.isPluginAvailable('RiriBank') ? t('Riri 5.2 · Approve payments in your UPI app','रिरी 5.2 · भुगतान UPI ऐप में मंज़ूर करें') : t('Prototype · Practice payments only','प्रोटोटाइप · केवल अभ्यास भुगतान')}</p>
+    <p className="home-foot">{Capacitor.isPluginAvailable('RiriBank') ? t('Riri 5.3 · Approve payments in your UPI app','रिरी 5.3 · भुगतान UPI ऐप में मंज़ूर करें') : t('Prototype · Practice payments only','प्रोटोटाइप · केवल अभ्यास भुगतान')}</p>
     {!!recent.length && <section><h2>{t('Recent alerts','हाल के संकेत')}</h2><ul className="recent">{recent.map((r,i) =>
       <li key={i}>{r.message}<time className="small muted">{new Date(r.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</time></li>)}</ul></section>}
   </main>;

@@ -120,7 +120,7 @@ export default function Updates() {
         <Field label="Exact sender or title (optional)" value={sender} onChange={v=>{clear();setSender(v);}}/>
         {state?.quiet && <p>Quiet hours are active. Audio is off.</p>}
       </>}
-      {!live && <Note>Notification access needs Riri 5.2 on Android. You can still try the sample.</Note>}
+      {!live && <Note>Notification access needs Riri 5.3 on Android. You can still try the sample.</Note>}
       {error && <p role="alert">{error}</p>}
       {report && result && <div>
         <p role="status"><strong>Checked at {when(result.at)}</strong> · {report.summary}</p>

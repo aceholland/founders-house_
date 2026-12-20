@@ -267,7 +267,7 @@ export default function See(){
           }
           const parsed=parseBankCode(code);
           if(!parsed){say(bankQrIssue(code));return;}
-          if(!canUseBank()){say('UPI review requires the Riri 5.2 Android app.');return;}
+          if(!canUseBank()){say('UPI review requires the Riri 5.3 Android app.');return;}
           locked.current=true;questionId.current++;passage.current='';observe('vision','');setDraft(parsed);setScan(false);setPractice(false);
           say('Unverified QR for '+parsed.pn+', '+parsed.pa+'. '+(parsed.amount?'₹'+parsed.amount+'. Say review payment or cancel payment.':'Say amount followed by rupees.'));
           return;

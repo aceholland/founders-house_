@@ -22,7 +22,7 @@ export function SensorStatus() {
 }
 
 export function Masthead() {
-  return <header className="riri-head"><strong><Flower/>Riri 5.2</strong><SensorStatus/></header>;
+  return <header className="riri-head"><strong><Flower/>Riri 5.3</strong><SensorStatus/></header>;
 }
 
 export function Trail() {

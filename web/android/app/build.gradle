@@ -27,12 +27,12 @@ android {
         }
         live {
             dimension "audience"
-            applicationIdSuffix ".riri52"
+            applicationIdSuffix ".riri53"
             ndk { abiFilters "arm64-v8a", "x86_64" }
             minSdkVersion 26
-            versionName "5.2"
-            versionCode 52
-            resValue "string", "live_label", "Riri 5.2"
+            versionName "5.3"
+            versionCode 53
+            resValue "string", "live_label", "Riri 5.3"
         }
     }
     sourceSets.live.assets.srcDir(layout.buildDirectory.dir('ririVoiceAssets'))
@@ -52,6 +52,7 @@ repositories {
 }
 
 dependencies {
+    liveImplementation "com.squareup.okhttp3:okhttp:4.12.0"
     liveImplementation "com.google.mediapipe:tasks-vision:0.10.29"
     liveImplementation "com.google.mediapipe:tasks-text:0.10.29"
     liveImplementation "com.google.ai.edge.litert:litert:1.4.2"

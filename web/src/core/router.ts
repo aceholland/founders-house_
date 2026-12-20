@@ -112,7 +112,7 @@ export function parseCommand(raw: string): Command {
   if (/^(?:set up(?: riri)?(?: by voice)?|setup|open setup|रिरी सेट करें)$/.test(text)) return { kind: 'setup' };
   if (/^(?:(?:(?:show|open|list)(?: me)? )?(?:all )?(?:(?:13|thirteen) )?tools|टूल्स खोलो)$/.test(text)) return { kind: 'tools' };
   if (/^(?:guide me|start seeing|see with riri|(?:open|start) (?:see|live vision)|लाइव विज़न खोलो|गाइड शुरू करो)$/.test(text)) return { kind: 'see' };
-  if (/^(?:share my screen|describe my screen|screen description)$/.test(text)) return { kind: 'narrate' };
+  if (/^(?:share my screen|describe my screen|screen description|describe (?:reels|videos)|audio description|रील समझाओ|स्क्रीन बताओ)$/.test(text)) return { kind: 'narrate' };
   const setting = preference(text);
   if (setting) return setting;
   if (/^(?:plan (?:a |my )?trip|clinic (?:trip|visit|appointment)|read (?:the |my |a )?(?:clinic|appointment) slip|take me to (?:lotus |the )?clinic|क्लिनिक चलो)$/.test(text)) return { kind: 'trip' };

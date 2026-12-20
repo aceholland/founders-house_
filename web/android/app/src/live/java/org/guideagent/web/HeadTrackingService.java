@@ -26,7 +26,7 @@ import android.os.SystemClock;
  * removal from Recents, face loss and the session timer all release the camera.
  */
 public final class HeadTrackingService extends Service {
-    private static final String STOP = "org.guideagent.web.riri52.STOP_HEAD";
+    private static final String STOP = "org.guideagent.web.riri53.STOP_HEAD";
     private static final String CHANNEL = "riri_head_pointer";
     private static final int NOTICE = 13862;
     private static HeadTrackingService running;

@@ -1,14 +1,14 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut android:shortcutId="see" android:icon="@drawable/riri_icon" android:shortcutShortLabel="@string/riri_see">
-        <intent android:action="org.guideagent.web.riri52.see" android:targetPackage="org.guideagent.web.riri52" android:targetClass="org.guideagent.web.MainActivity"/>
+        <intent android:action="org.guideagent.web.riri53.see" android:targetPackage="org.guideagent.web.riri53" android:targetClass="org.guideagent.web.MainActivity"/>
     </shortcut>
     <shortcut android:shortcutId="assistant" android:icon="@drawable/riri_icon" android:shortcutShortLabel="@string/riri_assistant">
-        <intent android:action="org.guideagent.web.riri52.assistant" android:targetPackage="org.guideagent.web.riri52" android:targetClass="org.guideagent.web.MainActivity"/>
+        <intent android:action="org.guideagent.web.riri53.assistant" android:targetPackage="org.guideagent.web.riri53" android:targetClass="org.guideagent.web.MainActivity"/>
     </shortcut>
     <shortcut android:shortcutId="talk" android:icon="@drawable/riri_icon" android:shortcutShortLabel="@string/riri_talk">
-        <intent android:action="org.guideagent.web.riri52.talk" android:targetPackage="org.guideagent.web.riri52" android:targetClass="org.guideagent.web.MainActivity"/>
+        <intent android:action="org.guideagent.web.riri53.talk" android:targetPackage="org.guideagent.web.riri53" android:targetClass="org.guideagent.web.MainActivity"/>
     </shortcut>
     <shortcut android:shortcutId="check" android:icon="@drawable/riri_icon" android:shortcutShortLabel="@string/riri_check">
-        <intent android:action="org.guideagent.web.riri52.check" android:targetPackage="org.guideagent.web.riri52" android:targetClass="org.guideagent.web.MainActivity"/>
+        <intent android:action="org.guideagent.web.riri53.check" android:targetPackage="org.guideagent.web.riri53" android:targetClass="org.guideagent.web.MainActivity"/>
     </shortcut>
 </shortcuts>

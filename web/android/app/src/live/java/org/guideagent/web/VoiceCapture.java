@@ -66,8 +66,8 @@ final class VoiceCapture {
         return new VoiceCapture(context).unpack(SPEECH);
     }
 
-    /** Only foreground dictation and command sessions request a language.
-     * Playback captions and challenge capture continue to use SPEECH. */
+    /** Dictation, commands and screen descriptions can select a speech language.
+     * The separate signed playback and challenge capture use SPEECH. */
     static String speechModel(Context context, String lang) throws Exception {
         return "hi-IN".equals(lang)
             ? new VoiceCapture(context).unpack(HINDI_SPEECH)

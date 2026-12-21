@@ -28,7 +28,6 @@ import org.guideagent.modules.sign.matchSignVocabulary
 import org.guideagent.modules.sign.signLabelKey
 import org.guideagent.modules.sign.validSignLabel
 import org.guideagent.ui.ToolActivity
-import org.guideagent.ui.LiveCaptionsPanel
 
 internal fun buildCommunicationPanel(host: ToolActivity): LinearLayout = CommunicationPanel(host).view
 
@@ -46,7 +45,6 @@ private class CommunicationPanel(private val host: ToolActivity) {
     private var recording: Recording? = null
     private var processing = false
     private var matched: String? = null
-    private var captionsRunning = false
 
     private val preview = ImageView(host).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -122,10 +120,7 @@ private class CommunicationPanel(private val host: ToolActivity) {
     }
     private val saveButton = ui.button("Save taught phrase", true, ::savePhrase)
     private val matchLabel = ui.label("No sign captured.", 20, ui.primary)
-    private val speakMatch = ui.button("Speak matched phrase", false) {
-        stopCaptions()
-        matched?.let(host::speak)
-    }
+    private val speakMatch = ui.button("Speak matched phrase", false) { matched?.let(host::speak) }
     private val learnedList = ui.column()
     private val deleteButtons = mutableListOf<Button>()
     private val incoming = ui.label("No spoken caption yet.", 20, ui.primary).apply {
@@ -144,13 +139,9 @@ private class CommunicationPanel(private val host: ToolActivity) {
             host.result(transcript, speak = false)
         }
     }
-    private val captions = LiveCaptionsPanel(ui, ::toggleCaptions)
     private val speakTyped = ui.button("Speak typed message", true) {
         val message = outgoing.text.toString().trim()
-        if (message.isBlank()) host.status("Enter a message to speak.") else {
-            stopCaptions()
-            host.speak(message)
-        }
+        if (message.isBlank()) host.status("Enter a message to speak.") else host.speak(message)
     }
     private val capture: SignClipCapture = SignClipCapture(host, preview, { cameraStatus.text = it }) { busy ->
         if (!busy) {
@@ -200,10 +191,9 @@ private class CommunicationPanel(private val host: ToolActivity) {
         })
         ui.addBlock(view, ui.card().apply {
             addView(ui.label("Two-way conversation", 23, ui.primary, true))
-            addView(ui.label("The other person can speak a short message for an ElevenLabs caption. Voice input requires a connection and sends the spoken audio for transcription.", 17, ui.secondary))
+            addView(ui.label("The other person can speak a short message for an on-device caption. This requires Android 12 or later and an available offline speech language.", 17, ui.secondary))
             addView(listenButton)
             addView(incoming)
-            addView(captions.view)
             addView(outgoing)
             addView(speakTyped)
         })
@@ -212,42 +202,10 @@ private class CommunicationPanel(private val host: ToolActivity) {
         updateControls()
         host.addCleanup {
             capture.cancel()
-            stopCaptions()
             referenceVideo.clear()
             recording = null
             updateControls()
         }
-    }
-
-    private fun toggleCaptions() {
-        if (captionsRunning) {
-            stopCaptions()
-            return
-        }
-        if (recording != null || processing) return
-        host.withPermission(Manifest.permission.RECORD_AUDIO) {
-            if (recording != null || processing) return@withPermission
-            referenceVideo.clear()
-            referenceVideo.visibility = View.GONE
-            captionsRunning = true
-            captions.setPartial("")
-            captions.active(true, "Connecting to ElevenLabs…")
-            updateControls()
-            host.startLiveTranscription(
-                onStatus = { captions.active(true, it) },
-                partial = captions::setPartial,
-                committed = captions::commit,
-                failure = { stopCaptions(it) }
-            )
-        }
-    }
-
-    private fun stopCaptions(message: String = "Captions stopped.") {
-        if (!captionsRunning) return
-        captionsRunning = false
-        host.stopListening()
-        captions.active(false, message)
-        updateControls()
     }
 
     private fun startRecording(kind: Recording) {
@@ -256,7 +214,7 @@ private class CommunicationPanel(private val host: ToolActivity) {
             host.status("Sign capture cancelled.")
             return
         }
-        if (processing || captionsRunning) return
+        if (processing) return
         if (kind == Recording.TEACH) {
             if (!validSignLabel(phrase.text.toString())) {
                 host.status("Enter the meaning of this sign before capturing an example.")
@@ -402,7 +360,7 @@ private class CommunicationPanel(private val host: ToolActivity) {
     }
 
     private fun updateControls() {
-        val idle = recording == null && !processing && !captionsRunning
+        val idle = recording == null && !processing
         cancelCamera.visibility = if (recording != null) View.VISIBLE else View.GONE
         teachButton.text = if (recording == Recording.TEACH) "Cancel example capture"
             else "Capture example ${minOf(examples.size + 1, SIGN_MAX_EXAMPLES)}"
@@ -416,10 +374,9 @@ private class CommunicationPanel(private val host: ToolActivity) {
         watchReference.isEnabled = idle
         discardButton.isEnabled = idle && examples.isNotEmpty()
         saveButton.isEnabled = idle && examples.size >= SIGN_MIN_EXAMPLES
-        speakMatch.isEnabled = (idle || captionsRunning) && matched != null
+        speakMatch.isEnabled = idle && matched != null
         listenButton.isEnabled = idle
-        captions.setEnabled(idle || captionsRunning)
-        speakTyped.isEnabled = idle || captionsRunning
+        speakTyped.isEnabled = idle
         deleteButtons.forEach { it.isEnabled = idle }
     }
 }

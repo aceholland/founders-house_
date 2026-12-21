@@ -22,9 +22,6 @@ The research document supplied repository names as plain text. References were r
 | [alphacep/vosk-android-demo](https://github.com/alphacep/vosk-android-demo), `a5e58ec399135f78325bd3e289849fc3fb57ce96` | [Apache-2.0](https://github.com/alphacep/vosk-android-demo/blob/a5e58ec399135f78325bd3e289849fc3fb57ce96/COPYING) | Reference for Android recognizer lifecycle. Independent bounded in-memory challenge recording and speaker-template workflow. |
 | Google ARCore SDK Maven `com.google.ar:core:1.48.0` | [ARCore Additional Terms of Service](https://developers.google.com/ar/develop/terms), declared in Maven POM | Uses public local Depth, tracking, camera image and plane APIs. Google Play Services for AR is a separate device prerequisite. No ARCore cloud services are enabled. |
 | Kotlin Android plugin 2.1.21, Android Gradle Plugin 8.9.2, Gradle 8.11.1, JUnit 4.13.2 | Kotlin, AGP and Gradle Apache-2.0; JUnit EPL-1.0 | Build tools and local JVM tests. No JUnit test code is packaged in the APK. |
-| [OkHttp](https://github.com/square/okhttp) 4.12.0 | Apache-2.0 | HTTPS streaming and WebSocket transport for the ElevenLabs API. |
-
-[ElevenLabs](https://elevenlabs.io/docs/overview/models) is an external speech service authenticated by the developer's server-side key. Voice requests, captions, dedicated name listening, interview answers and recorded challenges send microphone audio to Scribe using one-use tokens. Spoken feedback sends text to the voice backend for synthesis. ElevenLabs hosts these services. The app also bundles Vosk models for local speaker and transcript checks and English wake-phrase detection.
 
 ## Components added in 0.7
 

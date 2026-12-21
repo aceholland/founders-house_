@@ -35,21 +35,9 @@ class VoiceWorkflowCommandsTest {
         assertFalse(VoiceWorkflowCommands.matchesEnrollment(challenge, challenge.phrase.replace("orange", "garden")))
     }
 
-    @Test fun scribePunctuationIsToleratedButDifferentWordsAreRejected() {
-        val local = challenge.phrase + " read text"
-        val cloud = "I am ready to use this phone. River, garden, orange, cloud, lemon. Read text."
-        assertTrue(VoiceWorkflowCommands.transcriptsAgree(local, cloud))
-        assertEquals(VoiceWorkflowAction.OpenTool(AdditionalTool.READ),
-            VoiceWorkflowCommands.parseRequest(challenge, cloud)?.action)
-        assertFalse(VoiceWorkflowCommands.transcriptsAgree(local, cloud.replace("Read text", "Prepare payment")))
-        assertFalse(VoiceWorkflowCommands.transcriptsAgree(local, cloud.replace("orange", "winter")))
-        assertFalse(VoiceWorkflowCommands.transcriptsAgree("", ""))
-        assertFalse(VoiceWorkflowCommands.transcriptsAgree(local, cloud + " Next."))
-    }
-
     @Test fun registrationCommandsIdentifyTheChosenFormAndRequireTheWholeChallenge() {
-        val hospital = AdditionalTool.HOSPITAL_REGISTRATION
-        val client = AdditionalTool.CLIENT_REGISTRATION
+        val hospital = org.guideagent.core.AdditionalTool.HOSPITAL_REGISTRATION
+        val client = org.guideagent.core.AdditionalTool.CLIENT_REGISTRATION
         for (tool in listOf(hospital, client)) {
             val command = requireNotNull(VoiceWorkflowCommands.registrationCommand(tool))
             assertEquals(VoiceWorkflowAction.FillRegistration(tool),

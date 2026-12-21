@@ -155,16 +155,14 @@ internal class RegistrationDraft(val hospital: Boolean) {
     }
 }
 
-internal fun spokenValue(field: RegistrationField, raw: String): String {
-    val answer = raw.trim()
-    if (field != RegistrationField.PHONE && field != RegistrationField.EMAIL) return answer
-    // Scribe can append a sentence terminator to a dictated number or address.
-    val text = answer.trimEnd('.', '!', '?', '।').trimEnd().ifEmpty { answer }
+private fun spokenValue(field: RegistrationField, raw: String): String {
+    val text = raw.trim()
     if (field == RegistrationField.EMAIL) {
         return text.replace(Regex("\\s+at\\s+", RegexOption.IGNORE_CASE), "@")
             .replace(Regex("\\s+dot\\s+", RegexOption.IGNORE_CASE), ".")
             .replace(Regex("\\s*([@.])\\s*"), "$1")
     }
+    if (field != RegistrationField.PHONE) return text
     val digits = mapOf("zero" to "0", "oh" to "0", "one" to "1", "two" to "2", "three" to "3",
         "four" to "4", "five" to "5", "six" to "6", "seven" to "7", "eight" to "8", "nine" to "9", "plus" to "+")
     val words = text.lowercase(java.util.Locale.ROOT).split(Regex("\\s+"))

@@ -21,9 +21,6 @@ import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
 import org.vosk.SpeakerModel
-import org.guideagent.voice.ElevenLabsApi
-import org.guideagent.voice.ElevenLabsRecordedTranscription
-import java.io.IOException
 
 internal sealed interface VoiceCaptureOutcome {
     data class Spoken(val transcript: String, val sample: SpeakerSample) : VoiceCaptureOutcome
@@ -31,8 +28,8 @@ internal sealed interface VoiceCaptureOutcome {
     data class Unavailable(val message: String) : VoiceCaptureOutcome
 }
 
-/** One user-started microphone session, with local speaker matching and Scribe transcript verification. */
-internal class SpeakerChallengeCapture(context: Context, private val api: ElevenLabsApi) {
+/** One user-started microphone session. The only exported audio-derived data is an x-vector and transcript. */
+internal class OfflineSpeakerCapture(context: Context) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val microphoneLock = Any()
@@ -40,15 +37,14 @@ internal class SpeakerChallengeCapture(context: Context, private val api: Eleven
     private var worker: Thread? = null
     private var microphone: AudioRecord? = null
 
-    private class Attempt(val ready: () -> Unit, val complete: (VoiceCaptureOutcome) -> Unit,
-                          val transcription: ElevenLabsRecordedTranscription)
+    private class Attempt(val ready: () -> Unit, val complete: (VoiceCaptureOutcome) -> Unit)
 
     val running: Boolean get() = current != null
 
     fun start(ready: () -> Unit, complete: (VoiceCaptureOutcome) -> Unit): Boolean {
         synchronized(microphoneLock) {
             if (current != null || worker?.isAlive == true) return false
-            val attempt = Attempt(ready, complete, ElevenLabsRecordedTranscription(api))
+            val attempt = Attempt(ready, complete)
             current = attempt
             worker = Thread({ runAttempt(attempt) }, "GuideVoiceWorkflow").apply { start() }
             return true
@@ -56,21 +52,16 @@ internal class SpeakerChallengeCapture(context: Context, private val api: Eleven
     }
 
     fun cancel() {
-        val previous = synchronized(microphoneLock) {
-            val attempt = current
+        synchronized(microphoneLock) {
             current = null
             runCatching { microphone?.stop() }
-            attempt
         }
-        previous?.transcription?.cancel()
     }
 
     private fun active(attempt: Attempt) = current === attempt
 
     private fun runAttempt(attempt: Attempt) {
         var outcome: VoiceCaptureOutcome? = null
-        val pcm = ShortArray(SAMPLE_RATE * 18)
-        var samples = 0
         try {
             if (!active(attempt)) return
             if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -88,24 +79,11 @@ internal class SpeakerChallengeCapture(context: Context, private val api: Eleven
                             recognizer.setSpeakerModel(speakerModel)
                             recognizer.setWords(true)
                             recognizer.setEndpointerMode(Recognizer.EndpointerMode.LONG)
-                            outcome = listen(attempt, recognizer, pcm) { samples = it }
+                            outcome = listen(attempt, recognizer)
                         }
                     }
                 }
-                val local = outcome as? VoiceCaptureOutcome.Spoken
-                if (local != null && active(attempt)) {
-                    val transcript = attempt.transcription.transcribe(pcm, samples, "en-US")
-                    if (VoiceWorkflowCommands.transcriptsAgree(local.transcript, transcript)) {
-                        outcome = VoiceCaptureOutcome.Spoken(transcript, local.sample)
-                    } else {
-                        local.sample.erase()
-                        outcome = VoiceCaptureOutcome.Unclear("The voice transcripts did not agree. Try a fresh challenge.")
-                    }
-                }
             }
-        } catch (error: IOException) {
-            erase(outcome)
-            outcome = VoiceCaptureOutcome.Unavailable(error.message ?: "Voice transcription is unavailable.")
         } catch (_: Exception) {
             erase(outcome)
             outcome = VoiceCaptureOutcome.Unavailable("Offline voice capture could not start or finish. Check microphone access and try again.")
@@ -113,7 +91,6 @@ internal class SpeakerChallengeCapture(context: Context, private val api: Eleven
             erase(outcome)
             outcome = VoiceCaptureOutcome.Unavailable("Offline voice recognition is unavailable on this device.")
         } finally {
-            pcm.fill(0)
             synchronized(microphoneLock) { worker = null }
         }
         val result = outcome ?: return
@@ -126,8 +103,7 @@ internal class SpeakerChallengeCapture(context: Context, private val api: Eleven
     }
 
     @SuppressLint("MissingPermission")
-    private fun listen(attempt: Attempt, recognizer: Recognizer, pcm: ShortArray,
-                       savedCount: (Int) -> Unit): VoiceCaptureOutcome? {
+    private fun listen(attempt: Attempt, recognizer: Recognizer): VoiceCaptureOutcome? {
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT)
         check(minimum > 0) { "Voice microphone format unavailable" }
@@ -146,13 +122,11 @@ internal class SpeakerChallengeCapture(context: Context, private val api: Eleven
             main.post { if (active(attempt)) attempt.ready() }
             val deadline = SystemClock.elapsedRealtime() + 18_000L
             var totalSamples = 0
-            while (active(attempt) && SystemClock.elapsedRealtime() < deadline && totalSamples < pcm.size) {
-                val count = audio.read(block, 0, minOf(block.size, pcm.size - totalSamples), AudioRecord.READ_BLOCKING)
+            while (active(attempt) && SystemClock.elapsedRealtime() < deadline && totalSamples < SAMPLE_RATE * 18) {
+                val count = audio.read(block, 0, block.size, AudioRecord.READ_BLOCKING)
                 if (!active(attempt)) return null
                 check(count > 0) { "Voice microphone stopped" }
-                block.copyInto(pcm, totalSamples, 0, count)
                 totalSamples += count
-                savedCount(totalSamples)
                 val ended = try { recognizer.acceptWaveForm(block, count) } finally { block.fill(0) }
                 if (ended) return parse(recognizer.result)
             }

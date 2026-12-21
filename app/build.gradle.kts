@@ -1,5 +1,4 @@
 import java.security.MessageDigest
-import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -8,16 +7,6 @@ plugins {
 providers.gradleProperty("guideAgentBuildDir").orNull?.let {
     layout.buildDirectory.set(file(it))
 }
-val voiceBackendUrl = providers.gradleProperty("voiceBackendUrl")
-    .orElse("http://127.0.0.1:8787/").get()
-val backendUri = URI(voiceBackendUrl)
-require(backendUri.host != null && (backendUri.scheme == "https" ||
-    backendUri.scheme == "http" && backendUri.host == "127.0.0.1")) {
-    "voiceBackendUrl must use HTTPS or the local debug loopback address"
-}
-require(backendUri.rawUserInfo == null && backendUri.rawQuery == null && backendUri.rawFragment == null) {
-    "voiceBackendUrl must be a server base URL without credentials, query or fragment"
-}
 android {
     namespace = "org.guideagent"
     compileSdk = 35
@@ -25,7 +14,6 @@ android {
         applicationId = "org.guideagent"
         minSdk = 26
         targetSdk = 34
-        buildConfigField("String", "VOICE_BACKEND_URL", "\"$voiceBackendUrl\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 9
         versionName = "0.8.1"
@@ -40,10 +28,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures {
-        aidl = true
-        buildConfig = true
-    }
+    buildFeatures { aidl = true }
     androidResources { noCompress += listOf("tflite", "task", "onnx", "mp4") }
     sourceSets.getByName("androidTest").assets.srcDir("src/test/resources")
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("docs/demo_audio"))
@@ -53,7 +38,6 @@ dependencies {
     implementation("com.google.mediapipe:tasks-vision:0.10.21")
     implementation("com.google.mediapipe:tasks-text:0.10.21")
     implementation("com.google.ar:core:1.48.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("com.google.ai.edge.litert:litert:1.4.2")

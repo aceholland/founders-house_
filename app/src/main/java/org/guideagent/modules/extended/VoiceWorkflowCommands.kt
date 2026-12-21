@@ -103,10 +103,6 @@ internal object VoiceWorkflowCommands {
     fun matchesEnrollment(challenge: IssuedVoiceChallenge, transcript: String): Boolean =
         normalize(transcript) == normalize(challenge.phrase)
 
-    /** Keep the local recognition-quality gate and require the cloud transcript to agree word for word. */
-    fun transcriptsAgree(localTranscript: String, cloudTranscript: String): Boolean =
-        normalize(localTranscript).isNotEmpty() && normalize(localTranscript) == normalize(cloudTranscript)
-
     fun parseRequest(challenge: IssuedVoiceChallenge, transcript: String): VoiceWorkflowRequest? {
         val spoken = normalize(transcript)
         val prefix = "${normalize(challenge.phrase)} "
@@ -117,5 +113,5 @@ internal object VoiceWorkflowCommands {
     }
 
     private fun normalize(text: String): String =
-        text.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        text.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
 }

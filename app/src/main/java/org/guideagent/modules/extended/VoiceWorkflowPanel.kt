@@ -15,7 +15,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
 
     private val ui = host.ui
     private val store = VoiceTemplateStore(host)
-    private val capture = SpeakerChallengeCapture(host, host.runtime.voiceApi)
+    private val capture = OfflineSpeakerCapture(host)
     private val paymentOnly = host.intent.getBooleanExtra(ToolActivity.EXTRA_RETURN_TO_PAYMENT, false)
     private val registrationTool = AdditionalTool.entries.firstOrNull {
         it.name == host.intent.getStringExtra(ToolActivity.EXTRA_REGISTRATION_MATCH) &&
@@ -52,7 +52,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         view.addView(ui.label("Pause walking before using voice workflows. Guide and Sound monitoring pause on this screen.", 17, ui.primary))
         ui.addBlock(view, ui.card(ui.roseLight).apply {
             addView(enrollmentStatus)
-            addView(ui.label("Enroll three English voice samples using your Android screen lock. Your encrypted speaker template stays on this phone. Recorded challenge speech is sent to ElevenLabs for transcript verification.", 17, ui.primary))
+            addView(ui.label("Enroll three English voice samples using your Android screen lock. Your encrypted speaker template stays on this phone.", 17, ui.primary))
             addView(enrollButton)
             addView(workflowButton)
             addView(eraseButton)
@@ -185,7 +185,7 @@ private class VoiceWorkflowPanel(private val host: ToolActivity) {
         }
         challenge = null
         refreshControls()
-        host.status("Preparing speaker verification and ElevenLabs transcription. Wait for the listening cue.")
+        host.status("Preparing offline voice models. Wait for the listening cue.")
     }
 
     private fun handleCapture(operation: Purpose, issued: IssuedVoiceChallenge, outcome: VoiceCaptureOutcome) {

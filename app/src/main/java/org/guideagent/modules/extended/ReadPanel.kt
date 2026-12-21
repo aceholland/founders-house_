@@ -378,7 +378,6 @@ private fun buildPaymentPanel(host: ToolActivity): KioskPaymentForm {
     val ui = host.ui
     val root = ui.card(ui.gold)
     root.addView(ui.label("Payment review", 23, ui.primary, true))
-    root.addView(ui.label("Dictation sends audio to ElevenLabs. Spoken reviews send the recipient and amount for speech.", 17, ui.secondary))
     root.addView(ui.label("Enter or dictate the recipient and amount. Review the exact details. The real payment handoff requires a fresh voice-workflow match and Android device authentication. Your UPI payment app authorizes the actual payment.", 17, ui.primary))
     val address = textField(host, "Recipient UPI ID")
     val name = textField(host, "Recipient name")
@@ -388,7 +387,9 @@ private fun buildPaymentPanel(host: ToolActivity): KioskPaymentForm {
     root.addView(address)
     root.addView(ui.button("Dictate recipient UPI ID", false) {
         host.listenTranscript { text ->
-            val normalized = PaymentReview.dictatedAddress(text)
+            val normalized = text.lowercase(java.util.Locale.ROOT)
+                .replace(" at ", "@").replace(" dot ", ".").replace(" underscore ", "_")
+                .replace(" ", "")
             address.setText(normalized)
             host.speak("Review recipient UPI ID: $normalized")
         }
@@ -400,8 +401,9 @@ private fun buildPaymentPanel(host: ToolActivity): KioskPaymentForm {
     root.addView(amount)
     root.addView(ui.button("Dictate rupee amount", false) {
         host.listenTranscript { text ->
-            val number = PaymentReview.dictatedAmount(text)
-            if (number != null) {
+            val number = text.lowercase(java.util.Locale.ROOT).replace(",", "")
+                .replace("rupees", "").replace("rupee", "").trim()
+            if (Regex("[0-9]{1,9}(\\.[0-9]{1,2})?").matches(number)) {
                 amount.setText(number)
                 host.speak("Review amount: $number rupees")
             } else host.status("Say the amount as digits, or edit the amount field.")

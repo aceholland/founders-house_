@@ -61,7 +61,7 @@ private class RegistrationPanel(private val host: ToolActivity, private val draf
         view.addView(ui.label(step, 17, ui.secondary))
         view.addView(heading)
         if (key == RegistrationField.ORGANIZATION) view.addView(ui.label(
-            "Closing the form clears this draft. You can review your answers before sharing them with a provider.",
+            "Answers stay in this draft until you choose what to do with them at review. Closing the form clears the draft.",
             17, ui.secondary))
         if (draft.interviewing) {
             runInterviewTurn(key, token)
@@ -102,7 +102,6 @@ private class RegistrationPanel(private val host: ToolActivity, private val draf
             }
         }
         view.addView(ui.button(if (draft.willReviewNext) "Review answers" else "Continue", true) { advance(input.text.toString()) })
-        view.addView(ui.label("Voice interviews and dictation send your microphone audio to ElevenLabs for transcription. You can also type your answer.", 17, ui.secondary))
         view.addView(ui.button("Start voice interview", false) {
             host.withPermission(Manifest.permission.RECORD_AUDIO) {
                 if (draft.revision == token && draft.startInterview()) {
@@ -117,10 +116,9 @@ private class RegistrationPanel(private val host: ToolActivity, private val draf
             host.runtime.cancelAssistantSpeech()
             host.listenTranscript { transcript ->
                 if (token == draft.revision && draft.page == RegistrationDraft.Page.ENTRY) {
-                    val answer = spokenValue(key, transcript)
-                    input.setText(answer)
+                    input.setText(transcript)
                     input.setSelection(input.length())
-                    advance(answer)
+                    advance(transcript)
                 }
             }
         })
@@ -186,7 +184,6 @@ private class RegistrationPanel(private val host: ToolActivity, private val draf
                 render()
             })
         }
-        view.addView(ui.label("Reading aloud sends the reviewed details to ElevenLabs for speech.", 17, ui.secondary))
         view.addView(ui.button("Read reviewed details aloud", false) { host.speak(reviewed.text) })
         view.addView(ui.button("Fill a provider app", true) {
             if (draft.revision != revision || !RegistrationHandoff.prepare(host)) return@button

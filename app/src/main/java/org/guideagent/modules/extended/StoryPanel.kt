@@ -143,7 +143,7 @@ private class StoryPanel(private val host: ToolActivity) {
             })
             addView(slower)
             addView(narration)
-            addView(ui.label("Narration sends the highlighted text to ElevenLabs for speech. English and Hindi vocabulary examples follow the text. Fluent ISL has its own grammar.", 16, ui.secondary))
+            addView(ui.label("Narration uses an installed voice for the highlighted text. English and Hindi vocabulary examples follow the text. Fluent ISL has its own grammar.", 16, ui.secondary))
             if (reference.isNotEmpty()) addView(ui.label(ReferenceSignLibrary.CREDIT, 14, ui.secondary))
         })
         editor.setText(ORIGINAL_STORIES.first().text)

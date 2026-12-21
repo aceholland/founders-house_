@@ -30,8 +30,10 @@ import org.guideagent.R
 import org.guideagent.assistant.AssistantCommand
 import org.guideagent.assistant.AssistantCommands
 import org.guideagent.assistant.AssistantLanguage
+import org.guideagent.assistant.OfflineVoiceInput
 import org.guideagent.assistant.RequestSource
 import org.guideagent.assistant.SemanticModeMatcher
+import org.guideagent.assistant.VoiceOutcome
 import org.guideagent.core.AgentRuntime
 import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AssistancePersonalization
@@ -53,7 +55,6 @@ import org.guideagent.modules.extended.RouteGuideContext
 import org.guideagent.modules.guide.GuideModule
 import org.guideagent.modules.guide.GuideObjective
 import org.guideagent.modules.sound.SoundModule
-import org.guideagent.voice.ElevenLabsVoiceInput
 import kotlin.math.roundToInt
 
 class MainActivity : Activity() {
@@ -64,7 +65,7 @@ class MainActivity : Activity() {
     private lateinit var guide: GuideModule
     private lateinit var router: ModeRouter
     private lateinit var matcher: SemanticModeMatcher
-    private lateinit var voiceInput: ElevenLabsVoiceInput
+    private lateinit var voiceInput: OfflineVoiceInput
     private lateinit var assistantPanel: AssistantPanel
     private lateinit var assistantTab: Button
     private lateinit var settingsTab: Button
@@ -91,17 +92,14 @@ class MainActivity : Activity() {
     private var permissionMode: ModeRequest? = null
     private var pendingStart: ModeRequest? = null
     private var pendingVoiceStart = false
-    private var pendingCaptionStart = false
-    private var captionsActive = false
     private var currentAlert: FeedbackEvent? = null
     private var suggestedMode: Mode? = null
+    private var voiceAvailable = false
     private var voiceStarting = false
     private var soundPausedForVoice = false
     private var voiceGeneration = 0
-    private var voiceTimeout: Runnable? = null
     private var additionalToolOpen = false
     private var homeFeedbackListener: ((FeedbackEvent?) -> Unit)? = null
-    private val homeVoiceStatusListener: (String) -> Unit = { updateVoiceUi() }
 
     private data class ModeRequest(val mode: Mode, val fromAssistant: Boolean)
 
@@ -124,7 +122,7 @@ class MainActivity : Activity() {
         val content = base().apply {
             ui.addBlock(this, ui.heroCard().apply {
                 addView(ui.label("Guide Agent", 36, ui.primary, true))
-                addView(ui.label("Your personal assistant", 20, ui.accent, true))
+                addView(ui.label("Your offline assistant", 20, ui.accent, true))
                 addView(ui.label("Guide Agent helps you notice obstacles, environmental sounds and control your phone using facial gestures.", 20, ui.primary))
             })
             ui.addBlock(this, ui.card(ui.warningFill, ui.warning).apply {
@@ -133,7 +131,7 @@ class MainActivity : Activity() {
             })
             ui.addBlock(this, ui.card().apply {
                 addView(ui.label("Your privacy", 23, ui.primary, true))
-                addView(ui.label("Camera, environmental sound and speaker matching run on your phone. Spoken assistance sends its text to ElevenLabs. Voice requests, live captions, name listening and spoken challenges send microphone audio for transcription while you use those controls. Voice features require internet. You can stop any mode at any time.", 19, ui.secondary))
+                addView(ui.label("Camera and microphone data are processed in memory on your phone. The guide uses the rear camera only while Guide mode is selected. Hands-free control uses the front camera while explicitly active. Use the microphone by choosing Sound or speaking a request. You can stop any mode at any time.", 19, ui.secondary))
                 addView(ui.label("Your request text and replies can be saved in a private database on this phone. Manage or clear request history in Modes & settings.", 18, ui.secondary))
                 addView(ui.label("Guide mode uses Google Play Services for AR (ARCore), provided by Google under the Google Privacy Policy (policies.google.com/privacy). Prepare ARCore before airplane mode.", 18, ui.secondary))
             })
@@ -185,7 +183,7 @@ class MainActivity : Activity() {
                 marginEnd = ui.dp(8)
             })
             addView(ui.label("Guide Agent", 26, ui.primary, true), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(ui.badge("On-device AI", ui.green), LinearLayout.LayoutParams(-2, -2).apply {
+            addView(ui.badge("Offline", ui.green), LinearLayout.LayoutParams(-2, -2).apply {
                 marginStart = ui.dp(6)
             })
         }
@@ -251,9 +249,10 @@ class MainActivity : Activity() {
         router = ModeRouter(if (runtime.controlActive) Mode.CONTROL else Mode.IDLE,
             runtime.feedback, start = ::startMode, stop = ::stopMode, changed = ::showMode)
         matcher = SemanticModeMatcher(this)
-        voiceInput = ElevenLabsVoiceInput(this, runtime.voiceApi)
+        voiceInput = OfflineVoiceInput(this)
+        voiceAvailable = voiceInput.isAvailable()
 
-        assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, ::onCaptionTap, !compactLayout,
+        assistantPanel = AssistantPanel(this, ui, ::submitAssistantRequest, ::onVoiceTap, !compactLayout,
             runtime::playTouchCue, runtime.hasVibrator()) {
             editPersonalization(true)
         }
@@ -284,7 +283,6 @@ class MainActivity : Activity() {
         runtime.assistant.storageListener = {
             main.post { if (!isDestroyed) updateHistoryStatus() }
         }
-        runtime.voiceStatusListener = homeVoiceStatusListener
         homeFeedbackListener = { event ->
             currentAlert = event
             renderAlert()
@@ -327,10 +325,6 @@ class MainActivity : Activity() {
         addMode(controls, Mode.SOUND)
         addMode(controls, Mode.CONTROL)
         controls.addView(ui.button("Stop active mode", false) { stopActiveMode(false) })
-        controls.addView(ui.button("Live captions", false) {
-            showPage(true)
-            assistantPanel.showCaptions()
-        })
         controls.addView(ui.button("More assistance tools", false) {
             submitAssistantRequest(AdditionalTool.HUB.request, RequestSource.SUGGESTION)
         })
@@ -382,7 +376,7 @@ class MainActivity : Activity() {
 
         val feedbackCard = ui.card()
         feedbackCard.addView(ui.label("Feedback channels", 21, ui.primary, true))
-        speechCheck = ui.checkBox("Speech (ElevenLabs)", runtime.profile.speech)
+        speechCheck = ui.checkBox("Speech (offline installed voice)", runtime.profile.speech)
         vibrationCheck = ui.checkBox("Vibration", runtime.profile.vibration)
         largeTextCheck = ui.checkBox("Large on-screen alert", runtime.profile.largeText)
         feedbackCard.addView(speechCheck)
@@ -409,7 +403,7 @@ class MainActivity : Activity() {
         speechCheck.setOnCheckedChangeListener(channelListener)
         vibrationCheck.setOnCheckedChangeListener(channelListener)
         largeTextCheck.setOnCheckedChangeListener(channelListener)
-        feedbackCard.addView(ui.label("Speech uses the Guide Agent voice service and requires internet. Large text and vibration work locally, including on urgent alerts.", 16, ui.secondary))
+        feedbackCard.addView(ui.label("Install your preferred offline Android text-to-speech voice before the demo. Large text and vibration remain available when speech is unavailable.", 16, ui.secondary))
         ui.addBlock(controls, feedbackCard)
         val sensitivityCard = ui.card()
         sensitivitySlider = addSlider(sensitivityCard, "Guide and sound sensitivity", 100,
@@ -470,7 +464,6 @@ class MainActivity : Activity() {
         if (!assistant) {
             assistantPanel.hideKeyboard()
             cancelVoice(true)
-            stopCaptions()
             cancelInterpretation()
         }
         assistantPanel.view.visibility = if (assistant) View.VISIBLE else View.GONE
@@ -509,14 +502,6 @@ class MainActivity : Activity() {
         assistantPanel.addUserMessage(request.text, source)
         when (val command = request.command) {
             is AssistantCommand.UseTool -> requestMode(command.mode, true)
-            AssistantCommand.StartCaptions -> {
-                assistantReply("Live captions transcribe nearby speech with ElevenLabs.", speak = false)
-                requestCaptions()
-            }
-            AssistantCommand.StopCaptions -> {
-                stopCaptions()
-                assistantReply("Live captions stopped.")
-            }
             is AssistantCommand.OpenAdditional -> openAdditionalTool(command.tool, request.text)
             is AssistantCommand.GuideHeading -> {
                 guide.setObjective(GuideObjective.Heading(command.direction))
@@ -611,16 +596,12 @@ class MainActivity : Activity() {
                                actionLabel: String? = null, action: (() -> Unit)? = null) {
         runtime.assistant.reply(message)
         assistantPanel.addReply(message, actionLabel, action)
-        if (!speak || captionsActive) return
+        if (!speak) return
         if (repeatAlert && runtime.feedback.current != null) runtime.repeatCurrentAlert()
         else runtime.announceAssistant(message)
     }
 
     private fun replyWithStatus(cue: Haptic = Haptic.modeCue(router.mode)) {
-        if (captionsActive) {
-            assistantReply("Live captions are active. ${sensorText.text}", speak = false)
-            return
-        }
         val event = runtime.feedback.current
         assistantReply(AssistantLanguage.status(runtime.profile, router.mode,
             event, sensorText.text.toString()), repeatAlert = true)
@@ -647,7 +628,6 @@ class MainActivity : Activity() {
         if (mode != Mode.GUIDE) GuideRouteHandoff.cancelPending()
         cancelInterpretation()
         cancelVoice(false)
-        stopCaptions()
         assistantPanel.hideKeyboard()
         if (fromAssistant && router.mode == mode) {
             replyWithStatus()
@@ -686,7 +666,6 @@ class MainActivity : Activity() {
         inlineGuideVoice?.dismiss()
         cancelInterpretation()
         cancelVoice(false)
-        stopCaptions()
         runtime.cancelAssistantSpeech()
         router.stopCurrent()
         showSensorStatus("Paused. Camera and microphone off.")
@@ -778,7 +757,7 @@ class MainActivity : Activity() {
         alertPanel.background = ui.surface(fill, if (urgent || warning) emphasis else ui.divider,
             radius = 22, strokeWidth = if (urgent || warning) 2 else 1)
         alert.setTextColor(emphasis)
-        val modeLabel = if (captionsActive) "Mode: Live captions" else "Mode: ${ui.modeTitle(router.mode)}"
+        val modeLabel = "Mode: ${ui.modeTitle(router.mode)}"
         val statusLabel = when {
             urgent -> "$modeLabel · Danger"
             warning -> "$modeLabel · Warning"
@@ -848,8 +827,7 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized &&
-        (voiceStarting || (voiceInput.active && !captionsActive))
+    private fun voiceInProgress(): Boolean = ::voiceInput.isInitialized && (voiceStarting || voiceInput.active)
 
     private fun openInlineGuideVoice() {
         if (!resumed || router.mode != Mode.GUIDE) {
@@ -890,7 +868,14 @@ class MainActivity : Activity() {
             return
         }
         runtime.assistant.endRequest()
-        stopCaptions()
+        voiceAvailable = voiceInput.isAvailable()
+        if (!voiceAvailable) {
+            updateVoiceUi()
+            runtime.playTouchCue(Haptic.TOUCH_ATTENTION)
+            assistantReply(phrase("This phone needs an on-device speech recognizer. You can type or choose a suggested action.",
+                "इस फोन में ऑफलाइन आवाज़ पहचान की ज़रूरत है। अनुरोध लिखें या सुझाया गया विकल्प चुनें।"))
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), VOICE_PERMISSION)
         } else beginVoice()
@@ -898,7 +883,6 @@ class MainActivity : Activity() {
 
     private fun beginVoice() {
         if (!resumed || voiceInProgress()) return
-        stopCaptions()
         val activeAlert = runtime.feedback.current
         if (activeAlert != null && (activeAlert.priority >= Priority.WARNING || router.mode == Mode.SOUND)) {
             assistantReply(phrase("A sensor alert is active. Use text or wait for the alert to end before speaking a request.",
@@ -908,7 +892,7 @@ class MainActivity : Activity() {
         matcher.cancel()
         assistantPanel.setBusy(false)
         assistantPanel.hideKeyboard()
-        runtime.stopSpeech()
+        runtime.cancelAssistantSpeech()
         soundPausedForVoice = router.mode == Mode.SOUND
         if (soundPausedForVoice) {
             sound.stop()
@@ -916,36 +900,21 @@ class MainActivity : Activity() {
         }
         voiceStarting = true
         val token = ++voiceGeneration
-        assistantPanel.updateVoice(true, "Starting ElevenLabs recognition…")
+        assistantPanel.updateVoice(true, "Starting on-device voice recognition…")
         main.postDelayed({
             if (token != voiceGeneration || !resumed) return@postDelayed
             voiceStarting = false
-            voiceTimeout = Runnable {
+            voiceInput.listen(runtime.profile.language, { note ->
+                if (token == voiceGeneration) assistantPanel.updateVoice(true, note)
+            }, { result ->
                 if (token == voiceGeneration) {
                     cancelVoice(true)
-                    assistantReply("Voice request timed out. Try again or type your request.")
+                    when (result) {
+                        is VoiceOutcome.Transcript -> submitAssistantRequest(result.text, RequestSource.VOICE)
+                        is VoiceOutcome.Failure -> assistantReply(result.message)
+                    }
                 }
-            }.also { main.postDelayed(it, 25_000) }
-            voiceInput.start(runtime.profile.language,
-                status = { note ->
-                    if (token == voiceGeneration) assistantPanel.updateVoice(true, note)
-                },
-                partial = { text ->
-                    if (token == voiceGeneration) assistantPanel.updateVoice(true,
-                        if (text.isBlank()) "Listening with ElevenLabs…" else text.take(240))
-                },
-                committed = { text ->
-                    if (token == voiceGeneration) {
-                        cancelVoice(true)
-                        submitAssistantRequest(text.take(240), RequestSource.VOICE)
-                    }
-                },
-                failure = { message ->
-                    if (token == voiceGeneration) {
-                        cancelVoice(true)
-                        assistantReply(message)
-                    }
-                })
+            })
         }, if (soundPausedForVoice) 180L else 0L)
     }
 
@@ -955,9 +924,7 @@ class MainActivity : Activity() {
         voiceGeneration++
         voiceStarting = false
         soundPausedForVoice = false
-        voiceTimeout?.let { main.removeCallbacks(it) }
-        voiceTimeout = null
-        if (!captionsActive) voiceInput.cancel()
+        voiceInput.cancel()
         if (restartSound && resumeSound && resumed && router.mode == Mode.SOUND) sound.start()
         updateVoiceUi()
     }
@@ -965,58 +932,11 @@ class MainActivity : Activity() {
     private fun updateVoiceUi() {
         if (!::assistantPanel.isInitialized || !::router.isInitialized || voiceInProgress()) return
         val message = when {
-            captionsActive -> "A voice request stops live captions before using your microphone."
+            !voiceAvailable -> "Voice requests need an installed on-device recognizer (Android 12+). Text requests work offline."
             router.mode == Mode.SOUND -> "Speaking a request briefly pauses sound monitoring. Type for uninterrupted monitoring."
-            else -> "Voice uses ElevenLabs and requires internet. ${runtime.voiceStatus}"
+            else -> "Microphone is on only for your voice request."
         }
         assistantPanel.updateVoice(false, message)
-    }
-
-    private fun onCaptionTap() {
-        if (captionsActive) stopCaptions() else requestCaptions()
-    }
-
-    private fun requestCaptions() {
-        showPage(true)
-        assistantPanel.hideKeyboard()
-        assistantPanel.showCaptions()
-        if (captionsActive) return
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), CAPTION_PERMISSION)
-        } else beginCaptions()
-    }
-
-    private fun beginCaptions() {
-        if (!resumed || captionsActive) return
-        cancelInterpretation()
-        cancelVoice(false)
-        router.stopCurrent()
-        runtime.stopSpeech()
-        captionsActive = true
-        renderAlert()
-        showSensorStatus("Live captions connecting…")
-        assistantPanel.captions.setPartial("")
-        assistantPanel.captions.active(true, "Connecting to ElevenLabs…")
-        assistantPanel.showCaptions()
-        voiceInput.start(null,
-            status = { note ->
-                assistantPanel.captions.active(true, note)
-                showSensorStatus(note)
-            },
-            partial = assistantPanel.captions::setPartial,
-            committed = assistantPanel.captions::commit,
-            failure = { message -> stopCaptions(message) })
-        updateVoiceUi()
-    }
-
-    private fun stopCaptions(message: String = "Captions stopped.") {
-        if (!captionsActive) return
-        captionsActive = false
-        voiceInput.cancel()
-        assistantPanel.captions.active(false, message)
-        showSensorStatus(message)
-        renderAlert()
-        updateVoiceUi()
     }
 
     private fun addSlider(parent: LinearLayout, title: String, max: Int, initial: Int,
@@ -1077,14 +997,6 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (!::router.isInitialized) return
         val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        if (requestCode == CAPTION_PERMISSION) {
-            if (granted) {
-                if (resumed) beginCaptions() else pendingCaptionStart = true
-            } else {
-                assistantPanel.captions.active(false, "Microphone permission is required for live captions.")
-            }
-            return
-        }
         if (requestCode == GUIDE_VOICE_PERMISSION) {
             if (granted && resumed && router.mode == Mode.GUIDE) openInlineGuideVoice()
             else assistantReply(if (granted) "Microphone permission granted. Resume Guide when ready."
@@ -1119,23 +1031,19 @@ class MainActivity : Activity() {
         super.onResume()
         resumed = true
         homeFeedbackListener?.let { runtime.text.listener = it }
-        if (::assistantPanel.isInitialized) runtime.voiceStatusListener = homeVoiceStatusListener
         if (additionalToolOpen && ::assistantPanel.isInitialized) {
             additionalToolOpen = false
             assistantPanel.clearMessages()
             assistantPanel.restoreMessages(runtime.assistant.recentMessages())
         }
         if (::voiceInput.isInitialized) {
+            voiceAvailable = voiceInput.isAvailable()
             updateVoiceUi()
         }
         pendingStart?.let { request -> pendingStart = null; activateMode(request) }
         if (pendingVoiceStart) {
             pendingVoiceStart = false
             beginVoice()
-        }
-        if (pendingCaptionStart) {
-            pendingCaptionStart = false
-            beginCaptions()
         }
         if (::router.isInitialized) runtime.takeVerifiedMode()?.let { mode ->
             submitAssistantRequest(AssistantLanguage.prompt(runtime.profile, mode), RequestSource.VOICE)
@@ -1156,7 +1064,6 @@ class MainActivity : Activity() {
         resumed = false
         if (::router.isInitialized) {
             cancelVoice(false)
-            stopCaptions()
             cancelInterpretation()
             runtime.cancelAssistantSpeech()
             val previous = router.mode
@@ -1167,7 +1074,6 @@ class MainActivity : Activity() {
             }
         }
         if (::runtime.isInitialized && runtime.text.listener === homeFeedbackListener) runtime.text.listener = null
-        if (::runtime.isInitialized && runtime.voiceStatusListener === homeVoiceStatusListener) runtime.voiceStatusListener = null
         super.onPause()
     }
 
@@ -1179,15 +1085,13 @@ class MainActivity : Activity() {
         if (runtime.text.listener === homeFeedbackListener) runtime.text.listener = null
         runtime.controlListener = null
         runtime.assistant.storageListener = null
-        if (runtime.voiceStatusListener === homeVoiceStatusListener) runtime.voiceStatusListener = null
         super.onDestroy()
     }
 
     companion object {
         private const val MODE_PERMISSION = 20
         private const val VOICE_PERMISSION = 21
-        private const val CAPTION_PERMISSION = 22
-        private const val GUIDE_VOICE_PERMISSION = 23
+        private const val GUIDE_VOICE_PERMISSION = 22
     }
 }
 

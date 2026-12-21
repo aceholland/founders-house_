@@ -23,9 +23,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.guideagent.assistant.OfflineVoiceInput
 import org.guideagent.assistant.RequestSource
-import org.guideagent.assistant.VoiceOutcome
+import org.guideagent.voice.ElevenLabsVoiceInput
 import org.guideagent.core.AdditionalTool
 import org.guideagent.core.AgentRuntime
 import org.guideagent.core.AssistanceNeed
@@ -55,7 +54,7 @@ class ToolActivity : Activity() {
     internal val runtime by lazy { AgentRuntime.get(this) }
     internal val activity: Activity get() = this
     private val main = Handler(Looper.getMainLooper())
-    private val voice by lazy { OfflineVoiceInput(this) }
+    private val voice by lazy { ElevenLabsVoiceInput(this, runtime.voiceApi) }
     private var interviewFailure: ((String) -> Unit)? = null
     private var promptTimeout: Runnable? = null
     private var interviewTurn = 0L
@@ -78,6 +77,9 @@ class ToolActivity : Activity() {
     private var authenticatedAction: (() -> Unit)? = null
     private var authCancellation: CancellationSignal? = null
     private var recentPreview = 0L
+    private val voiceStatusListener: (String) -> Unit = { message ->
+        if (message != "ElevenLabs voice connected.") status(message)
+    }
     private val feedbackListener: (FeedbackEvent?) -> Unit = { event ->
         if (event?.priority == Priority.WARNING || event?.priority == Priority.DANGER) {
             interviewFailure?.invoke("The interview paused for a sensor alert.")
@@ -468,19 +470,27 @@ class ToolActivity : Activity() {
     internal fun listenTranscript(onResult: (String) -> Unit) {
         withPermission(Manifest.permission.RECORD_AUDIO) {
             stopCamera()
-            voice.listen(runtime.profile.language, ::status) { outcome ->
-                when (outcome) {
-                    is VoiceOutcome.Transcript -> onResult(outcome.text)
-                    is VoiceOutcome.Failure -> status(outcome.message)
-                }
-            }
+            runtime.stopSpeech()
+            voice.listenOnce(runtime.profile.language, ::status, onResult, ::status)
         }
+    }
+
+    internal fun startLiveTranscription(
+        onStatus: (String) -> Unit,
+        partial: (String) -> Unit,
+        committed: (String) -> Unit,
+        failure: (String) -> Unit
+    ) {
+        stopCamera()
+        stopListening()
+        runtime.stopSpeech()
+        voice.start(null, onStatus, partial, committed, failure)
     }
 
     internal fun speakThenListen(prompt: String, onFailure: (String) -> Unit, onAnswer: (String) -> Unit) {
         stopSpokenInterview()
-        if (!resumed || !voice.isAvailable()) {
-            onFailure("An on-device speech recognizer is required. You can type your answers.")
+        if (!resumed) {
+            onFailure("Voice interview paused. You can type your answers.")
             return
         }
         stopCamera()
@@ -497,16 +507,11 @@ class ToolActivity : Activity() {
             if (turn != interviewTurn || !resumed) return@speakPrompt
             promptTimeout?.let(main::removeCallbacks)
             promptTimeout = null
-            voice.listen(runtime.profile.language, ::status) { outcome ->
-                if (turn != interviewTurn || !resumed) return@listen
-                when (outcome) {
-                    is VoiceOutcome.Transcript -> {
-                        stopSpokenInterview()
-                        onAnswer(outcome.text)
-                    }
-                    is VoiceOutcome.Failure -> fail(outcome.message)
-                }
-            }
+            voice.listenOnce(runtime.profile.language, ::status, result = { answer ->
+                if (turn != interviewTurn || !resumed) return@listenOnce
+                stopSpokenInterview()
+                onAnswer(answer)
+            }, failure = ::fail)
         }
         if (!accepted) fail("The interview paused for a sensor alert.")
     }
@@ -582,6 +587,7 @@ class ToolActivity : Activity() {
         super.onResume()
         resumed = true
         runtime.text.listener = feedbackListener
+        runtime.voiceStatusListener = voiceStatusListener
         if (!permissionPending) permissionAction?.let { action ->
             permissionAction = null
             action()
@@ -598,6 +604,7 @@ class ToolActivity : Activity() {
         cleanups.forEach { runCatching(it) }
         runtime.cancelAssistantSpeech()
         if (runtime.text.listener === feedbackListener) runtime.text.listener = null
+        if (runtime.voiceStatusListener === voiceStatusListener) runtime.voiceStatusListener = null
         super.onPause()
     }
 

@@ -8,3 +8,5 @@
 
 /.toolchain-path
 /.kotlin/
+/backend/.env
+/backend/node_modules/

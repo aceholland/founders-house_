@@ -14,7 +14,7 @@ import org.guideagent.modules.sound.LearnedSoundStore
 import org.guideagent.modules.sound.MAX_NAME_LENGTH
 import org.guideagent.modules.sound.MAX_SOUND_LABEL_LENGTH
 import org.guideagent.modules.sound.NamePhrase
-import org.guideagent.modules.sound.OnDeviceNameListener
+import org.guideagent.modules.sound.ElevenLabsNameListener
 import org.guideagent.modules.sound.SOUND_EXAMPLE_COUNT
 import org.guideagent.modules.sound.SoundCaptureResult
 import org.guideagent.modules.sound.SoundFeature
@@ -53,7 +53,7 @@ private class SoundPanel(private val host: ToolActivity) {
     private val nameField = field("Your name or short phrase", MAX_NAME_LENGTH)
     private val nameStatus = ui.label("Name listening is off.", 17, ui.secondary)
     private val nameResult = ui.label("", 18, ui.primary)
-    private val nameListener = OnDeviceNameListener(host, host.runtime,
+    private val nameListener = ElevenLabsNameListener(host, host.runtime,
         status = { message ->
             if (nameStatus.text.toString() != message) nameStatus.text = message
             host.status(message)
@@ -102,10 +102,10 @@ private class SoundPanel(private val host: ToolActivity) {
         })
         ui.addBlock(view, ui.card().apply {
             addView(ui.label("Name notifications", 23, ui.primary, true))
-            addView(ui.label("Listen in short on-device speech sessions for your chosen name or phrase. This requires Android 12 or later and an installed offline speech language. A listening period lasts up to five minutes while this screen stays open.", 18, ui.primary))
+            addView(ui.label("Listen for your chosen name or phrase using ElevenLabs. Microphone speech is sent for transcription during listening, which lasts up to five minutes while this screen stays open.", 18, ui.primary))
             addView(ui.label("Name or phrase", 18, ui.primary).apply { labelFor = nameField.id })
             addView(nameField)
-            addView(ui.label("For an English phrase such as hark, the combined listener uses bundled speech recognition and the same microphone as environmental alerts. A match vibrates once per ten seconds. Use Start name listening for an installed Android speech language.", 17, ui.secondary))
+            addView(ui.label("For an English phrase such as hark, the combined listener checks for the phrase on this phone while monitoring environmental alerts. A match vibrates once per ten seconds. Start name listening uses ElevenLabs in your selected language.", 17, ui.secondary))
             addView(nameStatus)
             addView(nameResult)
             addView(nameButton)
@@ -292,14 +292,9 @@ private class SoundPanel(private val host: ToolActivity) {
             host.status("Enter the name or short phrase you want to hear.")
             return
         }
-        if (!nameListener.isAvailable()) {
-            nameStatus.text = "An on-device speech recognizer is unavailable on this phone."
-            host.status(nameStatus.text.toString())
-            return
-        }
         host.withPermission(Manifest.permission.RECORD_AUDIO) {
             if (operation != Operation.IDLE) return@withPermission
-            host.runtime.cancelAssistantSpeech()
+            host.runtime.stopSpeech()
             operation = Operation.NAME
             nameResult.text = ""
             updateControls()

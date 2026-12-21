@@ -32,6 +32,7 @@ internal class AssistantPanel(
     private val ui: GuideUi,
     private val onSend: (String, RequestSource) -> Unit,
     onVoice: () -> Unit,
+    onCaptions: () -> Unit,
     private val pinComposer: Boolean,
     onTouchCue: (Haptic) -> Boolean,
     hasVibrator: Boolean,
@@ -48,6 +49,7 @@ internal class AssistantPanel(
     }
     private val recommendations = ui.column()
     private val tactile = TactilePanel(context, ui, onSend, onTouchCue, hasVibrator)
+    val captions = LiveCaptionsPanel(ui, onCaptions)
     private val messages = ui.column()
     private val busy = ui.label("", 16, ui.secondary).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -115,6 +117,7 @@ internal class AssistantPanel(
         ui.addBlock(content, hero, gap = 4)
         content.addView(recommendationsHeading)
         content.addView(recommendations)
+        ui.addBlock(content, captions.view, gap = 6)
         content.addView(ui.button("More assistance tools", false) {
             onSend(AdditionalTool.HUB.request, RequestSource.SUGGESTION)
         }.apply { ui.setButtonIcon(this, R.drawable.ic_chevron, ui.primary) })
@@ -236,6 +239,10 @@ internal class AssistantPanel(
 
     fun showTouchControls() {
         if (lastInput == AssistantInput.HAPTIC_FIRST) scroll.post { scroll.scrollTo(0, 0) }
+    }
+
+    fun showCaptions() {
+        scroll.post { scroll.smoothScrollTo(0, captions.view.top) }
     }
 
     fun clearAction() {

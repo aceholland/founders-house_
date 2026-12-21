@@ -1,0 +1,114 @@
+.screen.pay-practice {
+  gap: 13px;
+  isolation: isolate;
+  overflow-wrap: anywhere;
+}
+.pay-practice::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 96% 3%,#ffed7c,transparent 47%),
+              radial-gradient(ellipse at -7% -3%,#ffafd6,transparent 55%),
+              linear-gradient(#fff8ed 5%,#f0eff4 64%);
+}
+[data-theme="dark"] .pay-practice::before,
+.contrast .pay-practice::before {background: var(--paper)}
+.pay-practice h1 {
+  font: 400 2.85rem/1.07 var(--serif);
+  letter-spacing: -.055em;
+  margin: 0 0 3px;
+}
+.pay-crumb, .pay-topline, .pay-ticket > div:not(.pay-amount) {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pay-crumb > span, .pay-topline {
+  font-size: .76rem;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  font-weight: 750;
+}
+.pay-crumb > span {flex: 1}
+.pay-practice button {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45em;
+  font-weight: 650;
+  font-size: 1rem;
+  color: var(--ink);
+  background: transparent;
+  padding: 8px;
+  border: 0;
+}
+.pay-practice button.pay-icon {width: 48px; border: 1px solid var(--muted); border-radius: 50%}
+.pay-practice button svg {flex-shrink: 0}
+.pay-practice .pay-actions {display: flex; gap: 6px; flex-wrap: wrap}
+.pay-practice .pay-actions > button {
+  background: var(--surface);
+  flex: 1 1 auto;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  font-size: .9rem;
+}
+.pay-practice .pay-button {
+  width: 100%;
+  min-height: 55px;
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: 17px;
+  font-size: 1.05rem;
+}
+.pay-practice .pay-button.dark {color: white; background: var(--dark-ink)}
+.pay-practice .pay-button.pink {background: var(--rose); color: var(--dark-ink); border-color: #996282}
+.pay-emblem {display: grid;place-items: center; background: var(--sage); color: var(--dark-ink); width: 82px; height: 82px; border-radius: 50%}
+.pay-ticket, .pay-prompt {
+  margin: 0;
+  padding: 18px 20px;
+  border-radius: 24px;
+  background: white;
+  color: var(--dark-ink);
+  box-shadow: 0 4px 10px rgba(28,25,27,.045);
+}
+[data-theme="dark"] .pay-ticket {background: var(--surface); color: var(--ink)}
+.contrast :is(.pay-ticket,.pay-prompt) {border: 2px solid currentColor}
+.pay-ticket > h2 {font-size: 1.44rem; font-weight: 650; line-height: 1.25; letter-spacing: -.042em}
+.pay-ticket p {font-size: .95rem; margin: 2px 0}
+.pay-ticket .pay-amount {font-size: 3.65rem; letter-spacing: -.06em; line-height: 1.18; font-weight: 680}
+.pay-ticket label {font-weight: 630; display: grid; gap: 8px; margin: 18px 0}
+.pay-ticket input, .pay-ticket select {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: 13px;
+  min-height: 50px;
+  padding: 8px 12px;
+}
+.pay-ticket p[role="alert"] {margin-top: 10px; font-weight: 650}
+dl.pay-ticket > div {min-height: 52px; padding: 10px 0}
+dl.pay-ticket > div + div {border-top: 1px solid var(--line)}
+.pay-ticket dd {margin: 0; font-weight: 650}
+.pay-prompt {background: var(--butter); box-shadow: none}
+.pay-prompt strong {display: flex; gap: 8px; align-items: center; font-size: 1.1rem}
+.pay-prompt p {margin: 6px 0 0; font-size: 1.08rem}
+.pay-practice .pay-note {border-left: 4px solid #925473; padding: 4px 12px; margin: 0; font-size: .965rem}
+.pay-camera {position: relative; background: #1c191b; aspect-ratio: 4/3; border-radius: 24px; overflow: hidden}
+.pay-camera video {width: 100%; height: 100%; object-fit: cover}
+@media(max-width: 359px) {
+  .pay-practice h1 {font-size: 2.3rem}
+  .pay-ticket .pay-amount {font-size: 3rem}
+  .pay-ticket, .pay-prompt {padding: 14px 16px}
+}
+@media(max-height: 730px) {
+  .screen.pay-practice {gap: 9px}
+  .pay-ticket, .pay-prompt {padding-block: 12px}
+}

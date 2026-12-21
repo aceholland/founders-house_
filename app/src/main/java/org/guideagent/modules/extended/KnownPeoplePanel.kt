@@ -67,7 +67,7 @@ internal class KnownPeoplePanel(
     init {
         view.addView(ui.label("Known people", 22, ui.primary, true))
         view.addView(ui.label("Ask the person to agree before enrollment and each matching scan. "
-            + "Their chosen name and encrypted face template stay on this phone. "
+            + "The encrypted face template stays on this phone. Speaking a possible match sends the name to ElevenLabs. "
             + "Possible matches need confirmation from the person.", 17, ui.secondary))
         view.addView(enabled)
         view.addView(name)

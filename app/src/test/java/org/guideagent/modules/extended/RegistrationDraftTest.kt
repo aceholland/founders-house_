@@ -99,6 +99,20 @@ class RegistrationDraftTest {
         assertEquals(review, draft.review())
     }
 
+    @Test fun dictatedContactsIgnoreSentencePunctuationAndStillValidate() {
+        val draft = RegistrationDraft(false)
+        assertTrue(draft.startInterview())
+        for (answer in listOf("Client", "A. Kumar", "Skip", "Plus nine one 00000 00000.", "a.kumar at example dot org।")) {
+            assertNull(draft.acceptSpokenAnswer(draft.revision, answer))
+        }
+        val review = requireNotNull(draft.review())
+        assertEquals("+910000000000", review.phone)
+        assertEquals("a.kumar@example.org", review.email)
+        assertNotNull(RegistrationField.PHONE.problem(spokenValue(RegistrationField.PHONE, "123.")))
+        assertNotNull(RegistrationField.EMAIL.problem(spokenValue(RegistrationField.EMAIL, ".")))
+        assertNotNull(RegistrationField.PHONE.problem("1234567890."))
+    }
+
     @Test fun voicePauseAndFailedValidationRetainTheCurrentQuestionAndInvalidateOldAnswers() {
         val draft = RegistrationDraft(false)
         draft.startInterview()
